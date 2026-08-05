@@ -27,26 +27,90 @@ struct WallpaperProjectResolverTests {
     }
 
     @Test
-    func rejectsProprietarySceneProject() throws {
+    func resolvesScenePackageForNativeRuntime() throws {
         let directory = temporaryDirectory()
         let projectURL = directory.appendingPathComponent("project.json")
+        let packageURL = directory.appendingPathComponent("scene.pkg")
+        try Data().write(to: packageURL)
         try Data(
             """
             {"type":"scene","file":"scene.pkg"}
             """.utf8
         ).write(to: projectURL)
 
-        #expect(throws: WallpaperProjectError.unsupportedScene) {
+        let project = try WallpaperProjectResolver.resolve(
+            itemID: "43",
+            title: "Scene",
+            in: directory
+        )
+
+        #expect(project.kind == .scene)
+        #expect(project.mediaURL == packageURL)
+        #expect(project.scenePackageURL == packageURL)
+    }
+
+    @Test
+    func rejectsScenePackageOutsideProjectDirectory() throws {
+        let directory = temporaryDirectory()
+        let projectURL = directory.appendingPathComponent("project.json")
+        try Data(
+            #"{"type":"scene","file":"../scene.pkg"}"#.utf8
+        ).write(to: projectURL)
+
+        #expect(throws: WallpaperProjectError.self) {
             try WallpaperProjectResolver.resolve(
-                itemID: "43",
-                title: "Scene",
+                itemID: "44",
+                title: "Unsafe scene",
                 in: directory
             )
         }
-        #expect(
-            WallpaperProjectError.unsupportedScene.errorDescription?
-                .contains("пока не содержит совместимый scene runtime") == true
+    }
+
+    @Test
+    func rejectsScenePackageSymlinkOutsideProjectDirectory() throws {
+        let directory = temporaryDirectory()
+        let externalDirectory = temporaryDirectory()
+        let externalPackage = externalDirectory.appendingPathComponent("scene.pkg")
+        let linkedPackage = directory.appendingPathComponent("scene.pkg")
+        try Data().write(to: externalPackage)
+        try FileManager.default.createSymbolicLink(
+            at: linkedPackage,
+            withDestinationURL: externalPackage
         )
+        try Data(
+            #"{"type":"scene","file":"scene.pkg"}"#.utf8
+        ).write(to: directory.appendingPathComponent("project.json"))
+
+        #expect(throws: WallpaperProjectError.self) {
+            try WallpaperProjectResolver.resolve(
+                itemID: "45",
+                title: "Symlinked scene",
+                in: directory
+            )
+        }
+    }
+
+    @Test
+    func decodesPersistedProjectFromBeforeSceneRuntime() throws {
+        let data = Data(
+            #"""
+            {
+              "itemID":"42",
+              "title":"Loop",
+              "kind":"video",
+              "mediaURL":"file:///tmp/loop.mp4",
+              "readAccessURL":"file:///tmp"
+            }
+            """#.utf8
+        )
+
+        let project = try JSONDecoder().decode(
+            ResolvedWallpaperProject.self,
+            from: data
+        )
+
+        #expect(project.kind == .video)
+        #expect(project.scenePackageURL == nil)
     }
 
     @Test
