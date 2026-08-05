@@ -18,11 +18,10 @@ would not solve the reported overlap, slow initial paint, or weak preview.
 Three directions were considered:
 
 1. **Wallpaper Terminal — chosen.** One translucent canvas, a command-style
-   toolbar, an uninterrupted artwork grid, a compact selection dock, and a
-   centered Quick Look surface shown only on demand.
-2. **Finder with Quick Look.** A sidebar and conventional file browser would be
-   familiar but would make discovery feel administrative and spend too much
-   width on navigation.
+   toolbar, an adaptive artwork grid, a contextual trailing inspector that
+   reflows the grid, and a centered Quick Look surface shown only on demand.
+2. **Finder with Quick Look.** A permanent navigation sidebar and conventional
+   file browser would be familiar but would make discovery feel administrative.
 3. **Immersive artwork wall.** A near-fullscreen masonry gallery would be
    dramatic but less predictable, more expensive to render, and less suitable
    for filtering and download management.
@@ -51,17 +50,18 @@ than by stacked floating cards.
 
 ## Product model
 
-The app has three visible layers, never simultaneously competing for width:
+The app has three visible layers with explicit layout ownership:
 
 1. **Command bar** — app mode, query, sort/filter commands, refresh, and current
    playback status.
 2. **Collection canvas** — adaptive artwork grid and inline loading/error
    feedback.
-3. **Transient detail** — a small selection dock or a centered Quick Look
-   overlay. Quick Look floats over a dimmed collection and is dismissed with
-   Escape, Space, or an explicit close control.
+3. **Contextual detail** — selecting a card inserts a fixed-width trailing
+   inspector into the `HStack`, reflowing the collection. A centered Quick Look
+   overlay appears only on explicit preview and is dismissed with Escape,
+   Space, or an explicit close control.
 
-There is no permanent inspector or sidebar in storefront mode.
+There is no surface positioned over the gallery during ordinary selection.
 
 ## Visual system
 
@@ -79,7 +79,7 @@ There is no permanent inspector or sidebar in storefront mode.
 ### Tokens
 
 - `graphite`: `#111318` at 72% over native material
-- `graphiteRaised`: `#1A1D24` at 82% for Quick Look and the selection dock
+- `graphiteRaised`: `#1A1D24` at 82% for Quick Look and the selection inspector
 - `ink`: `#F2F3F5`
 - `inkSecondary`: `#A6A9B0`
 - `inkQuiet`: `#737780`
@@ -130,13 +130,13 @@ control for users who do not want command syntax.
 ├──────────────────────────────────────────────────────────────────┤
 │  30 results · loading tags…                                     │
 │                                                                  │
-│  ┌───────────┐ ┌───────────┐ ┌───────────┐ ┌───────────┐         │
-│  │ artwork   │ │ artwork   │ │ artwork   │ │ artwork   │         │
-│  └───────────┘ └───────────┘ └───────────┘ └───────────┘         │
-│  title         title         title         title                  │
-│  author · type author · type author · type author · type         │
-│                                                                  │
-│       selected title     [space preview] [download] [install]    │
+│  ┌───────────┐ ┌───────────┐ ┌───────────┐ │ selection          │
+│  │ artwork   │ │ artwork   │ │ artwork   │ │ ┌───────────────┐  │
+│  └───────────┘ └───────────┘ └───────────┘ │ │ preview       │  │
+│  title         title         title         │ └───────────────┘  │
+│  author · type author · type author · type │ title · tags       │
+│  ┌───────────┐ ┌───────────┐ ┌───────────┐ │ [download/install] │
+│  │ artwork   │ │ artwork   │ │ artwork   │ │                   │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -160,23 +160,24 @@ control for users who do not want command syntax.
   uneven card heights.
 - Title and author/type metadata sit below the image on the canvas, not inside
   a dark gradient covering the artwork.
-- At 980 pt window width the collection keeps at least three columns. At large
-  desktop widths it grows to six or seven columns without introducing another
-  permanent region.
+- At 980 pt window width the unselected collection keeps at least three
+  columns. At large desktop widths it grows to six or seven columns; opening
+  the inspector reflows the adaptive grid into the remaining width.
 - An initial page uses quiet aspect-ratio placeholders only until HTML arrives.
   Later page loads add a single progress row at the bottom.
 
-### Selection dock
+### Selection inspector
 
-- Single-click selects without opening a large surface.
-- A 48 pt dock appears centered above the bottom edge and never changes grid
-  width. It contains the truncated title, `Space · Preview`, and the primary
-  download/install action.
-- The dock uses a raised graphite material and may be dismissed with Escape.
+- Single-click selects and inserts a 388 pt trailing inspector as a sibling of
+  the collection, never as an overlay.
+- The inspector contains the selected preview, title, author, item ID, tags,
+  download/install controls, authentication progress, and player status.
+- Its close control removes the inspector and returns the full width to the
+  collection.
 
 ### Quick Look
 
-- Open with Space, Return, double-click, or the dock's Preview control.
+- Open with Space, double-click, or the inspector's Preview control.
 - Use a centered surface capped at 920×680 pt and inset at least 32 pt from the
   window edges.
 - The left/top region contains a correctly fitted preview; metadata and actions
@@ -255,29 +256,26 @@ Introduce one shared image repository:
 
 - `⌘K` focuses the command field.
 - Arrow keys move selection through the grid when it has focus.
-- Space opens/closes Quick Look; Return opens it; Escape closes Quick Look,
-  clears the dock selection on a second press, then leaves focus in the grid.
+- Space opens/closes Quick Look; Escape closes Quick Look and leaves the
+  inspector selection intact.
 - Every artwork image has a title/author accessibility label.
-- The selection dock and Quick Look announce changes without moving VoiceOver
+- The selection inspector and Quick Look announce changes without moving VoiceOver
   focus unexpectedly.
 - All text and essential strokes meet contrast requirements against the tinted
   material in active and inactive window states.
 
 ## Component boundaries
 
-- `WallpaperTerminalShell.swift`: transparent window shell, command bar,
-  responsive overflow, and mode switching.
-- `WorkshopCollectionView.swift`: adaptive grid, card selection, pagination,
-  placeholders, and inline status.
-- `WorkshopQuickLook.swift`: transient preview, metadata, local preview routing,
-  and actions.
+- `WallpaperTerminalWindow.swift`: transparent window integration and reliable
+  Space, Escape, and Command-K handling outside text editing.
+- `ContentView.swift`: command bar, adaptive collections, contextual inspector,
+  Quick Look orchestration, filter/status surfaces, and existing actions.
+- `WorkshopLocalProjectPreview.swift`: local preview routing for video, image,
+  web, and compatible static scene projects.
 - `WorkshopImageRepository.swift`: bounded requests, coalescing, cancellation,
   caching, and downsampling.
 - `WorkshopCatalog.swift`: HTML-first page fetch, separate tag enrichment, and
   generation-safe view-model updates.
-- `ContentView.swift`: orchestration only. Existing download/player/library
-  actions move behind small interfaces rather than remaining in one large
-  source file.
 
 ## Verification
 
@@ -302,8 +300,8 @@ Introduce one shared image repository:
 - Verify remote poster, local video, GIF/image, web, and static-scene Quick Look
   paths without activating a wallpaper.
 - Verify the default 1240×790 size, 980×680 minimum, and a wide desktop window.
-- Confirm the grid is never covered or resized by Quick Look, the selection
-  dock, filter popover, error states, or pagination.
+- Confirm ordinary selection reflows rather than covers the grid, and Quick
+  Look is the only explicitly modal preview surface.
 - Verify keyboard navigation and Reduce Motion.
 
 ## Scope boundaries

@@ -162,6 +162,7 @@ final class WorkshopLibraryViewModel: ObservableObject {
     @Published private(set) var errorMessage: String?
 
     private var loadTask: Task<Void, Never>?
+    private var tagsTask: Task<Void, Never>?
 
     var filteredItems: [WorkshopLibraryItem] {
         let query = searchText.trimmingCharacters(
@@ -188,6 +189,7 @@ final class WorkshopLibraryViewModel: ObservableObject {
 
     func load() {
         loadTask?.cancel()
+        tagsTask?.cancel()
         isLoading = true
         errorMessage = nil
         let rootDirectory = rootDirectory
@@ -199,19 +201,26 @@ final class WorkshopLibraryViewModel: ObservableObject {
             }.value
             guard !Task.isCancelled else { return }
 
-            let tagsByID = try? await WorkshopDetailsService().fetchTags(
-                itemIDs: scanned.map(\.id)
-            )
-            guard !Task.isCancelled else { return }
-
-            items = scanned.map {
-                $0.addingTags(tagsByID?[$0.id] ?? [])
-            }
+            items = scanned
             if let selectedID = selectedItem?.id {
                 selectedItem = items.first { $0.id == selectedID }
             }
-            selectedItem = selectedItem ?? items.first
             isLoading = false
+
+            let itemIDs = scanned.map(\.id)
+            tagsTask = Task { [weak self] in
+                guard let self else { return }
+                let tagsByID = try? await WorkshopDetailsService().fetchTags(
+                    itemIDs: itemIDs
+                )
+                guard !Task.isCancelled, let tagsByID else { return }
+                items = items.map { item in
+                    item.addingTags(tagsByID[item.id] ?? [])
+                }
+                if let selectedID = selectedItem?.id {
+                    selectedItem = items.first { $0.id == selectedID }
+                }
+            }
         }
     }
 

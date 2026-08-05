@@ -262,7 +262,7 @@ enum WorkshopCatalogParser {
 }
 
 struct WorkshopCatalogService: Sendable {
-    func fetch(
+    func fetchPage(
         page: Int,
         search: String,
         tags: [String],
@@ -297,16 +297,44 @@ struct WorkshopCatalogService: Sendable {
             throw URLError(.cannotDecodeContentData)
         }
 
-        let items = WorkshopCatalogParser.parse(html)
-        guard !items.isEmpty else { return [] }
-
-        let tagsByID = try? await WorkshopDetailsService().fetchTags(
-            itemIDs: items.map(\.id)
-        )
-        return items.map { item in
-            item.addingTags(tagsByID?[item.id] ?? [])
-        }
+        return WorkshopCatalogParser.parse(html)
     }
+
+    func fetchTags(itemIDs: [String]) async throws -> [String: [String]] {
+        try await WorkshopDetailsService().fetchTags(itemIDs: itemIDs)
+    }
+}
+
+struct WorkshopCatalogClient: Sendable {
+    let fetchPage: @Sendable (
+        Int,
+        String,
+        [String],
+        WorkshopCatalogSort
+    ) async throws -> [WorkshopCatalogItem]
+    let fetchTags: @Sendable (
+        [String]
+    ) async throws -> [String: [String]]
+
+    static let live = Self(
+        fetchPage: { page, search, tags, sort in
+            try await WorkshopCatalogService().fetchPage(
+                page: page,
+                search: search,
+                tags: tags,
+                sort: sort
+            )
+        },
+        fetchTags: { itemIDs in
+            try await WorkshopCatalogService().fetchTags(itemIDs: itemIDs)
+        }
+    )
+}
+
+private enum WorkshopTagEnrichmentState {
+    case idle
+    case loading
+    case unavailable
 }
 
 @MainActor
@@ -320,24 +348,43 @@ final class WorkshopCatalogViewModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var page = 1
     @Published private(set) var hasMorePages = true
+    @Published private var tagEnrichmentState: WorkshopTagEnrichmentState = .idle
 
-    private let service = WorkshopCatalogService()
+    var isEnrichingTags: Bool { tagEnrichmentState == .loading }
+    var tagEnrichmentUnavailable: Bool {
+        tagEnrichmentState == .unavailable
+    }
+
+    private let client: WorkshopCatalogClient
     private var loadTask: Task<Void, Never>?
+    private var tagTask: Task<Void, Never>?
     private var committedSearch = ""
     private var committedFilters = WorkshopCatalogFilters()
+    private var generation = 0
+
+    init(client: WorkshopCatalogClient = .live) {
+        self.client = client
+    }
 
     func load(reset: Bool = true) {
         loadTask?.cancel()
+        loadTask = Task { [weak self] in
+            await self?.loadPage(reset: reset)
+        }
+    }
 
+    func loadPage(reset: Bool = true) async {
         if reset {
+            generation += 1
+            tagTask?.cancel()
+            tagEnrichmentState = .idle
             page = 1
-            items = []
-            selectedItem = nil
             committedSearch = searchText
             committedFilters = filters
             hasMorePages = true
         }
 
+        let requestedGeneration = generation
         let requestedPage = page
         let requestedSearch = committedSearch
         let requestedFilters = committedFilters
@@ -346,41 +393,107 @@ final class WorkshopCatalogViewModel: ObservableObject {
         isLoading = true
         errorMessage = nil
 
-        loadTask = Task { [weak self] in
-            guard let self else { return }
+        do {
+            let fetched = try await client.fetchPage(
+                requestedPage,
+                requestedSearch,
+                requestedFilters.requiredTags,
+                requestedSort
+            )
+            guard
+                !Task.isCancelled,
+                requestedGeneration == generation
+            else {
+                return
+            }
+
+            if reset {
+                let previousSelectionID = selectedItem?.id
+                items = fetched
+                selectedItem = previousSelectionID.flatMap { selectedID in
+                    items.first { $0.id == selectedID }
+                }
+            } else {
+                let existingIDs = Set(items.map(\.id))
+                items.append(contentsOf: fetched.filter {
+                    !existingIDs.contains($0.id)
+                })
+            }
+
+            hasMorePages = WorkshopCatalogPagination.hasMorePages(
+                afterFetchedItemCount: fetched.count
+            )
+            if reset, items.isEmpty {
+                errorMessage = "По этому запросу ничего не найдено."
+            }
+            isLoading = false
+            beginTagEnrichment(
+                for: fetched,
+                generation: requestedGeneration
+            )
+        } catch is CancellationError {
+            return
+        } catch {
+            guard
+                !Task.isCancelled,
+                requestedGeneration == generation
+            else {
+                return
+            }
+            errorMessage = error.localizedDescription
+            isLoading = false
+        }
+    }
+
+    func waitForTagEnrichment() async {
+        await tagTask?.value
+    }
+
+    private func beginTagEnrichment(
+        for fetched: [WorkshopCatalogItem],
+        generation requestedGeneration: Int
+    ) {
+        guard !fetched.isEmpty else {
+            tagEnrichmentState = .idle
+            return
+        }
+
+        tagEnrichmentState = .loading
+        let itemIDs = fetched.map(\.id)
+        tagTask = Task { [weak self, client] in
             do {
-                let fetched = try await service.fetch(
-                    page: requestedPage,
-                    search: requestedSearch,
-                    tags: requestedFilters.requiredTags,
-                    sort: requestedSort
-                )
-                guard !Task.isCancelled else { return }
-
-                if reset {
-                    items = fetched
-                } else {
-                    let existingIDs = Set(items.map(\.id))
-                    items.append(contentsOf: fetched.filter {
-                        !existingIDs.contains($0.id)
-                    })
+                let tagsByID = try await client.fetchTags(itemIDs)
+                guard
+                    !Task.isCancelled,
+                    let self,
+                    requestedGeneration == self.generation
+                else {
+                    return
                 }
-
-                hasMorePages = WorkshopCatalogPagination.hasMorePages(
-                    afterFetchedItemCount: fetched.count
-                )
-                selectedItem = selectedItem ?? items.first
-                if reset, items.isEmpty {
-                    errorMessage = "По этому запросу ничего не найдено."
-                }
-                isLoading = false
+                self.mergeTags(tagsByID)
+                self.tagEnrichmentState = .idle
             } catch is CancellationError {
                 return
             } catch {
-                guard !Task.isCancelled else { return }
-                errorMessage = error.localizedDescription
-                isLoading = false
+                guard
+                    !Task.isCancelled,
+                    let self,
+                    requestedGeneration == self.generation
+                else {
+                    return
+                }
+                self.tagEnrichmentState = .unavailable
             }
+        }
+    }
+
+    private func mergeTags(_ tagsByID: [String: [String]]) {
+        items = items.map { item in
+            guard let tags = tagsByID[item.id] else { return item }
+            return item.addingTags(tags)
+        }
+        if let selectedID = selectedItem?.id {
+            selectedItem = items.first { $0.id == selectedID }
         }
     }
 

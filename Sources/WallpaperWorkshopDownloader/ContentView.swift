@@ -48,6 +48,8 @@ struct ContentView: View {
     @State private var pendingTrashItem: WorkshopLibraryItem?
     @State private var filterDraft = WorkshopCatalogFilters()
     @State private var showingFilters = false
+    @State private var showingQuickLook = false
+    @FocusState private var commandFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -56,13 +58,44 @@ struct ContentView: View {
 
             VStack(spacing: 0) {
                 topBar
-                Rectangle()
-                    .fill(Color.white.opacity(0.07))
-                    .frame(height: 1)
                 mainContent
             }
+
+            if showingQuickLook {
+                quickLookOverlay
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .scale(scale: 0.985).combined(with: .opacity)
+                    )
+                    .zIndex(20)
+            }
         }
+        .background(WallpaperTerminalWindowConfigurator())
+        .background(
+            WallpaperTerminalKeyHandler(
+                onSpace: {
+                    guard hasQuickLookItem else { return false }
+                    showingQuickLook.toggle()
+                    return true
+                },
+                onEscape: {
+                    if showingQuickLook {
+                        showingQuickLook = false
+                        return true
+                    }
+                    return false
+                },
+                onFocusSearch: {
+                    commandFocused = true
+                }
+            )
+        )
         .preferredColorScheme(.dark)
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.14),
+            value: showingQuickLook
+        )
         .onAppear {
             if catalog.items.isEmpty {
                 catalog.load()
@@ -99,53 +132,59 @@ struct ContentView: View {
 
     private var catalogBackground: some View {
         ZStack {
-            WorkshopVisualStyle.canvas
-
-            LinearGradient(
-                colors: [
-                    Color(red: 0.11, green: 0.23, blue: 0.36).opacity(0.7),
-                    Color(red: 0.07, green: 0.10, blue: 0.17).opacity(0.45),
-                    Color(red: 0.03, green: 0.04, blue: 0.07),
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            Circle()
-                .fill(WorkshopVisualStyle.accent.opacity(0.11))
-                .frame(width: 520, height: 520)
-                .blur(radius: 110)
-                .offset(x: 380, y: -260)
+            WallpaperTerminalBackdrop()
+            WorkshopVisualStyle.canvas.opacity(0.72)
         }
         .ignoresSafeArea()
     }
 
     private var topBar: some View {
-        HStack(spacing: 18) {
-            HStack(spacing: 12) {
-                Image(systemName: "sparkles.rectangle.stack.fill")
-                    .font(.system(size: 20, weight: .semibold))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(WorkshopVisualStyle.accent)
-                    .frame(width: 42, height: 42)
-                    .workshopGlass(cornerRadius: 12, emphasized: true)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Wallpaper Workshop")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(WorkshopVisualStyle.secondaryText)
-                    Text(
-                        collectionMode == .storefront
-                            ? "Витрина"
-                            : "Мои загрузки"
-                    )
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-            }
-            .frame(width: 220, alignment: .leading)
-
+        HStack(spacing: 9) {
             searchField
+
+            if collectionMode == .storefront {
+                Menu {
+                    ForEach(WorkshopCatalogSort.allCases) { sort in
+                        Button {
+                            catalog.changeSort(to: sort)
+                        } label: {
+                            if catalog.selectedSort == sort {
+                                Label(sort.title, systemImage: "checkmark")
+                            } else {
+                                Text(sort.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Label(catalog.selectedSort.title, systemImage: "arrow.up.arrow.down")
+                        .lineLimit(1)
+                        .padding(.horizontal, 9)
+                        .frame(height: 32)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+
+                Button {
+                    filterDraft = catalog.filters
+                    showingFilters = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "line.3.horizontal.decrease")
+                        if catalog.filters.activeCount > 0 {
+                            Text("\(catalog.filters.activeCount)")
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        }
+                    }
+                    .frame(minWidth: 34, minHeight: 32)
+                }
+                .buttonStyle(GlassIconButtonStyle())
+                .popover(isPresented: $showingFilters, arrowEdge: .bottom) {
+                    WorkshopFilterPopover(filters: $filterDraft) {
+                        catalog.applyFilters(filterDraft)
+                    }
+                }
+                .help("Фильтры Workshop")
+            }
 
             Button {
                 if collectionMode == .storefront {
@@ -155,8 +194,8 @@ struct ContentView: View {
                 }
             } label: {
                 Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 14, weight: .bold))
-                    .frame(width: 38, height: 38)
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 34, height: 32)
             }
             .buttonStyle(GlassIconButtonStyle())
             .help("Обновить каталог")
@@ -169,17 +208,14 @@ struct ContentView: View {
                         player.pause()
                     }
                 } label: {
-                    Label(
-                        player.state == .paused ? "Продолжить" : "На паузу",
-                        systemImage: player.state == .paused
+                    Image(
+                        systemName: player.state == .paused
                             ? "play.fill"
                             : "pause.fill"
                     )
-                    .font(.system(size: 12, weight: .semibold))
-                    .padding(.horizontal, 12)
-                    .frame(height: 38)
+                    .frame(width: 34, height: 32)
                 }
-                .buttonStyle(GlassButtonStyle())
+                .buttonStyle(GlassIconButtonStyle())
                 .help(player.activeTitle ?? "Текущие живые обои")
             }
 
@@ -191,41 +227,52 @@ struct ContentView: View {
                     collectionMode = .storefront
                 }
             } label: {
-                Label(
-                    collectionMode == .storefront
-                        ? "Мои загрузки"
-                        : "Витрина",
-                    systemImage: collectionMode == .storefront
-                        ? "square.stack.3d.up.fill"
-                        : "square.grid.2x2.fill"
-                )
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 14)
-                    .frame(height: 38)
+                ViewThatFits(in: .horizontal) {
+                    Label(
+                        collectionMode == .storefront ? "Загрузки" : "Витрина",
+                        systemImage: collectionMode == .storefront
+                            ? "square.stack.3d.up"
+                            : "square.grid.2x2"
+                    )
+                    .padding(.horizontal, 9)
+
+                    Image(
+                        systemName: collectionMode == .storefront
+                            ? "square.stack.3d.up"
+                            : "square.grid.2x2"
+                    )
+                    .frame(width: 34)
+                }
+                .frame(height: 32)
             }
             .buttonStyle(GlassButtonStyle())
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 13)
-        .background(.ultraThinMaterial)
-        .background(Color.black.opacity(0.1))
+        .padding(.horizontal, 14)
+        .frame(height: 54)
+        .background(Color.black.opacity(0.08))
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(WorkshopVisualStyle.hairline)
+                .frame(height: 0.5)
+        }
     }
 
     private var searchField: some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color(hex: 0x7F93A3))
+            Text(collectionMode == .storefront ? "workshop ›" : "downloads ›")
+                .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                .foregroundStyle(WorkshopVisualStyle.accent)
 
             TextField(
                 collectionMode == .storefront
-                    ? "Название, автор или выбери #тег…"
-                    : "Название, ID, формат или тег…",
+                    ? "search wallpapers"
+                    : "search local files",
                 text: searchTextBinding
             )
                 .textFieldStyle(.plain)
                 .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(.white)
+                .foregroundStyle(WorkshopVisualStyle.ink)
+                .focused($commandFocused)
                 .onSubmit {
                     if collectionMode == .storefront {
                         catalog.submitSearch()
@@ -241,20 +288,30 @@ struct ContentView: View {
                     }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(Color(hex: 0x7F93A3))
+                        .foregroundStyle(WorkshopVisualStyle.inkQuiet)
                 }
                 .buttonStyle(.plain)
             }
 
             if collectionMode == .storefront {
-                Text("↵")
-                    .font(.system(size: 12, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color(hex: 0x627583))
+                Text("⌘K")
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundStyle(WorkshopVisualStyle.inkQuiet)
             }
         }
-        .padding(.horizontal, 14)
-        .frame(height: 40)
-        .workshopGlass(cornerRadius: 12, emphasized: true)
+        .padding(.horizontal, 11)
+        .frame(minWidth: 260, maxWidth: .infinity, minHeight: 34)
+        .background(Color.black.opacity(0.13))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(
+                    commandFocused
+                        ? WorkshopVisualStyle.accent.opacity(0.65)
+                        : WorkshopVisualStyle.hairline,
+                    lineWidth: 0.75
+                )
+        }
     }
 
     private var searchTextBinding: Binding<String> {
@@ -282,18 +339,633 @@ struct ContentView: View {
                 libraryColumn
             }
 
-            Rectangle()
-                .fill(Color.white.opacity(0.07))
-                .frame(width: 1)
+            if hasQuickLookItem {
+                Divider()
+                    .overlay(WorkshopVisualStyle.hairline)
 
-            Group {
-                if collectionMode == .storefront {
-                    inspector
+                selectionSidebar
+                    .frame(width: 388)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.18),
+            value: hasQuickLookItem
+        )
+    }
+
+    private var hasQuickLookItem: Bool {
+        if collectionMode == .storefront {
+            return catalog.selectedItem != nil
+        }
+        return library.selectedItem != nil
+    }
+
+    @ViewBuilder
+    private var quickLookOverlay: some View {
+        if collectionMode == .storefront, let item = catalog.selectedItem {
+            catalogQuickLook(item)
+        } else if collectionMode == .downloads, let item = library.selectedItem {
+            libraryQuickLook(item)
+        }
+    }
+
+    @ViewBuilder
+    private var selectionSidebar: some View {
+        if collectionMode == .storefront, let item = catalog.selectedItem {
+            catalogSidebar(item)
+        } else if collectionMode == .downloads,
+                  let item = library.selectedItem
+        {
+            librarySidebar(item)
+        }
+    }
+
+    private func catalogSidebar(_ item: WorkshopCatalogItem) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                sidebarHeader(label: "selection")
+
+                Button {
+                    showingQuickLook = true
+                } label: {
+                    Group {
+                        if player.hasDownloadedItem(item.id) {
+                            WorkshopLocalProjectPreview(
+                                itemID: item.id,
+                                title: item.title,
+                                fallbackURL: item.fullPreviewURL
+                            )
+                        } else {
+                            WorkshopPreviewImage(
+                                url: item.fullPreviewURL,
+                                animated: false,
+                                maxPixelSize: 900,
+                                loadDelay: .milliseconds(90)
+                            )
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(16 / 10, contentMode: .fit)
+                    .background(Color.black.opacity(0.38))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(alignment: .bottomTrailing) {
+                        Label("Space", systemImage: "eye")
+                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                            .padding(.horizontal, 8)
+                            .frame(height: 24)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(9)
+                    }
+                }
+                .buttonStyle(.plain)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.title)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(WorkshopVisualStyle.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("\(item.author) · #\(item.id)")
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(WorkshopVisualStyle.secondaryText)
+                    if !item.tags.isEmpty {
+                        Text(item.tags.joined(separator: " · "))
+                            .font(.system(size: 9.5, design: .monospaced))
+                            .foregroundStyle(WorkshopVisualStyle.inkQuiet)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                if download.currentItemID == item.id, download.state != .idle {
+                    downloadActivity(item)
                 } else {
-                    libraryInspector
+                    Button {
+                        installOrDownload(item)
+                    } label: {
+                        Label(
+                            player.hasDownloadedItem(item.id)
+                                ? "Поставить как обои"
+                                : "Скачать и поставить",
+                            systemImage: "play.display"
+                        )
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(TerminalPrimaryButtonStyle())
+                    .disabled(download.isBusy)
+
+                    HStack(spacing: 8) {
+                        Button {
+                            startDownload(item, autoApply: false)
+                        } label: {
+                            Label("Скачать", systemImage: "arrow.down")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(GlassButtonStyle())
+                        .disabled(download.isBusy)
+
+                        Button {
+                            NSWorkspace.shared.open(item.workshopURL)
+                        } label: {
+                            Image(systemName: "arrow.up.right.square")
+                                .frame(width: 22)
+                        }
+                        .buttonStyle(GlassButtonStyle())
+                        .help("Открыть в Steam")
+                    }
+                }
+
+                if player.displayedItemID == item.id {
+                    playerActivity
                 }
             }
-            .frame(width: 365)
+            .padding(16)
+        }
+        .scrollIndicators(.hidden)
+        .background(.ultraThinMaterial.opacity(0.5))
+        .background(WorkshopVisualStyle.canvas.opacity(0.58))
+    }
+
+    private func librarySidebar(_ item: WorkshopLibraryItem) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                sidebarHeader(label: "downloaded")
+
+                Button {
+                    showingQuickLook = true
+                } label: {
+                    WorkshopLocalProjectPreview(
+                        itemID: item.id,
+                        title: item.title,
+                        fallbackURL: item.previewURL
+                    )
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(16 / 10, contentMode: .fit)
+                    .background(Color.black.opacity(0.38))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(alignment: .bottomTrailing) {
+                        Label("Space", systemImage: "eye")
+                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                            .padding(.horizontal, 8)
+                            .frame(height: 24)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(9)
+                    }
+                }
+                .buttonStyle(.plain)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.title)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(WorkshopVisualStyle.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("\(item.kind.lowercased()) · \(formattedSize(item.sizeBytes)) · #\(item.id)")
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(WorkshopVisualStyle.secondaryText)
+                }
+
+                Button {
+                    Task {
+                        await player.install(itemID: item.id, title: item.title)
+                    }
+                } label: {
+                    Label("Поставить как обои", systemImage: "play.display")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(TerminalPrimaryButtonStyle())
+
+                HStack(spacing: 8) {
+                    Button {
+                        library.reveal(item)
+                    } label: {
+                        Label("Показать файлы", systemImage: "folder")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(GlassButtonStyle())
+
+                    Button {
+                        pendingTrashItem = item
+                    } label: {
+                        Image(systemName: "trash")
+                            .frame(width: 22)
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                    .help("Переместить в Корзину")
+                }
+
+                if player.displayedItemID == item.id {
+                    playerActivity
+                }
+            }
+            .padding(16)
+        }
+        .scrollIndicators(.hidden)
+        .background(.ultraThinMaterial.opacity(0.5))
+        .background(WorkshopVisualStyle.canvas.opacity(0.58))
+    }
+
+    private func sidebarHeader(label: String) -> some View {
+        HStack {
+            HStack(spacing: 7) {
+                Rectangle()
+                    .fill(WorkshopVisualStyle.accent)
+                    .frame(width: 5, height: 13)
+                Text(label)
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(WorkshopVisualStyle.secondaryText)
+            }
+            Spacer()
+            Button {
+                if collectionMode == .storefront {
+                    catalog.selectedItem = nil
+                } else {
+                    library.selectedItem = nil
+                }
+            } label: {
+                Image(systemName: "sidebar.trailing")
+                    .frame(width: 26, height: 26)
+            }
+            .buttonStyle(GlassIconButtonStyle())
+            .help("Закрыть панель")
+        }
+    }
+
+    private func downloadActivity(_ item: WorkshopCatalogItem) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 9) {
+                Image(systemName: downloadStateIcon)
+                    .foregroundStyle(
+                        download.state == .failure
+                            ? WorkshopVisualStyle.mature
+                            : WorkshopVisualStyle.accent
+                    )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(downloadStateTitle)
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Text(download.statusMessage)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(WorkshopVisualStyle.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            if download.state == .authorizing {
+                VStack(spacing: 8) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(.white)
+                        if let qrImage = download.qrImage {
+                            Image(nsImage: qrImage)
+                                .interpolation(.none)
+                                .resizable()
+                                .scaledToFit()
+                                .padding(10)
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                    .frame(width: 188, height: 188)
+
+                    Text(WorkshopAuthenticationMessages.qrInstructions)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(WorkshopVisualStyle.secondaryText)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+            }
+
+            if download.state == .checkingAuthorization || download.state == .downloading {
+                if let progress = download.progress {
+                    ProgressView(value: progress)
+                        .tint(WorkshopVisualStyle.accent)
+                } else {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(WorkshopVisualStyle.accent)
+                }
+            }
+
+            if download.isBusy {
+                Button("Остановить") {
+                    autoApplyIntent.clear()
+                    download.cancel()
+                }
+                .buttonStyle(GlassButtonStyle())
+            } else if download.state == .success {
+                HStack(spacing: 8) {
+                    Button {
+                        download.revealDestination()
+                    } label: {
+                        Label("Показать файлы", systemImage: "folder")
+                    }
+                    .buttonStyle(GlassButtonStyle())
+
+                    Button {
+                        Task {
+                            await player.install(itemID: item.id, title: item.title)
+                        }
+                    } label: {
+                        Label("Поставить", systemImage: "play.display")
+                    }
+                    .buttonStyle(TerminalPrimaryButtonStyle())
+                }
+            } else {
+                Button("Повторить") {
+                    startDownload(
+                        item,
+                        autoApply: autoApplyIntent.matches(itemID: item.id)
+                    )
+                }
+                .buttonStyle(TerminalPrimaryButtonStyle())
+            }
+        }
+        .padding(12)
+        .background(WorkshopVisualStyle.raised.opacity(0.74))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(WorkshopVisualStyle.hairline, lineWidth: 0.75)
+        }
+    }
+
+    private var playerActivity: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(
+                    systemName: player.state == .failure
+                        ? "exclamationmark.triangle"
+                        : "play.display"
+                )
+                .foregroundStyle(
+                    player.state == .failure
+                        ? WorkshopVisualStyle.mature
+                        : WorkshopVisualStyle.success
+                )
+                Text(player.statusMessage)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(WorkshopVisualStyle.secondaryText)
+            }
+
+            if player.activeItemID != nil {
+                HStack(spacing: 8) {
+                    Button {
+                        player.state == .paused ? player.resume() : player.pause()
+                    } label: {
+                        Label(
+                            player.state == .paused ? "Продолжить" : "Пауза",
+                            systemImage: player.state == .paused ? "play" : "pause"
+                        )
+                    }
+                    .buttonStyle(GlassButtonStyle())
+
+                    Button("Выключить") {
+                        player.stop()
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                }
+            }
+        }
+        .padding(12)
+        .background(WorkshopVisualStyle.success.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var downloadStateTitle: String {
+        switch download.state {
+        case .checkingAuthorization: "Проверяю Steam"
+        case .authorizing: "Нужно подтвердить вход"
+        case .downloading: "Загружаю файлы"
+        case .success: "Файлы готовы"
+        case .failure: "Загрузка не удалась"
+        case .idle: "Готово"
+        }
+    }
+
+    private var downloadStateIcon: String {
+        switch download.state {
+        case .checkingAuthorization, .downloading: "arrow.down.circle"
+        case .authorizing: "qrcode"
+        case .success: "checkmark.circle"
+        case .failure: "exclamationmark.triangle"
+        case .idle: "circle"
+        }
+    }
+
+    private func catalogQuickLook(_ item: WorkshopCatalogItem) -> some View {
+        ZStack {
+            Color.black.opacity(0.54)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    showingQuickLook = false
+                }
+
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    HStack(spacing: 7) {
+                        Rectangle()
+                            .fill(WorkshopVisualStyle.accent)
+                            .frame(width: 5, height: 13)
+                        Text(
+                            player.hasDownloadedItem(item.id)
+                                ? "local preview"
+                                : "Steam preview"
+                        )
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(WorkshopVisualStyle.secondaryText)
+                    }
+
+                    Spacer()
+
+                    Text("space")
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(WorkshopVisualStyle.inkQuiet)
+
+                    Button {
+                        showingQuickLook = false
+                    } label: {
+                        Image(systemName: "xmark")
+                            .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(GlassIconButtonStyle())
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+
+                Divider().opacity(0.38)
+
+                localOrRemotePreview(for: item)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black.opacity(0.38))
+
+                Divider().opacity(0.38)
+
+                HStack(alignment: .center, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.title)
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(WorkshopVisualStyle.ink)
+                            .lineLimit(2)
+
+                        HStack(spacing: 8) {
+                            Text(item.author)
+                            Text("#\(item.id)")
+                                .fontDesign(.monospaced)
+                        }
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(WorkshopVisualStyle.secondaryText)
+
+                        if !item.tags.isEmpty {
+                            Text(item.tags.prefix(5).joined(separator: " · "))
+                                .font(.system(size: 9.5, design: .monospaced))
+                                .foregroundStyle(WorkshopVisualStyle.inkQuiet)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    Spacer(minLength: 14)
+
+                    Button {
+                        startDownload(item, autoApply: false)
+                    } label: {
+                        Label("Скачать", systemImage: "arrow.down")
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                    .disabled(download.isBusy)
+
+                    Button {
+                        installOrDownload(item)
+                    } label: {
+                        Label(
+                            player.hasDownloadedItem(item.id)
+                                ? "Поставить"
+                                : "Скачать и поставить",
+                            systemImage: "play.display"
+                        )
+                    }
+                    .buttonStyle(TerminalPrimaryButtonStyle())
+                    .disabled(download.isBusy)
+                }
+                .padding(16)
+                .frame(minHeight: 88)
+            }
+            .frame(maxWidth: 920, maxHeight: 680)
+            .background(.ultraThinMaterial)
+            .background(WorkshopVisualStyle.raised.opacity(0.9))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.white.opacity(0.13), lineWidth: 0.75)
+            }
+            .shadow(color: .black.opacity(0.52), radius: 42, y: 18)
+            .padding(32)
+        }
+    }
+
+    private func libraryQuickLook(_ item: WorkshopLibraryItem) -> some View {
+        ZStack {
+            Color.black.opacity(0.54)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { showingQuickLook = false }
+
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Rectangle()
+                        .fill(WorkshopVisualStyle.accent)
+                        .frame(width: 5, height: 13)
+                    Text("local preview")
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(WorkshopVisualStyle.secondaryText)
+                    Spacer()
+                    Text("space")
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(WorkshopVisualStyle.inkQuiet)
+                    Button {
+                        showingQuickLook = false
+                    } label: {
+                        Image(systemName: "xmark")
+                            .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(GlassIconButtonStyle())
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+
+                Divider().opacity(0.38)
+
+                WorkshopLocalProjectPreview(
+                    itemID: item.id,
+                    title: item.title,
+                    fallbackURL: item.previewURL
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.opacity(0.38))
+
+                Divider().opacity(0.38)
+
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.title)
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(WorkshopVisualStyle.ink)
+                            .lineLimit(2)
+                        Text("\(item.kind.lowercased()) · \(formattedSize(item.sizeBytes)) · #\(item.id)")
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(WorkshopVisualStyle.secondaryText)
+                    }
+
+                    Spacer(minLength: 14)
+
+                    Button {
+                        library.reveal(item)
+                    } label: {
+                        Label("Файлы", systemImage: "folder")
+                    }
+                    .buttonStyle(GlassButtonStyle())
+
+                    Button {
+                        Task {
+                            await player.install(itemID: item.id, title: item.title)
+                        }
+                    } label: {
+                        Label("Поставить", systemImage: "play.display")
+                    }
+                    .buttonStyle(TerminalPrimaryButtonStyle())
+                }
+                .padding(16)
+                .frame(minHeight: 88)
+            }
+            .frame(maxWidth: 920, maxHeight: 680)
+            .background(.ultraThinMaterial)
+            .background(WorkshopVisualStyle.raised.opacity(0.9))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.white.opacity(0.13), lineWidth: 0.75)
+            }
+            .shadow(color: .black.opacity(0.52), radius: 42, y: 18)
+            .padding(32)
+        }
+    }
+
+    @ViewBuilder
+    private func localOrRemotePreview(
+        for item: WorkshopCatalogItem
+    ) -> some View {
+        if player.hasDownloadedItem(item.id) {
+            WorkshopLocalProjectPreview(
+                itemID: item.id,
+                title: item.title,
+                fallbackURL: item.fullPreviewURL
+            )
+        } else {
+            WorkshopPreviewImage(
+                url: item.fullPreviewURL,
+                animated: false,
+                maxPixelSize: 1_600,
+                loadDelay: .milliseconds(120)
+            )
+            .aspectRatio(contentMode: .fit)
         }
     }
 
@@ -316,61 +988,46 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var catalogToolbar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Picker("Сортировка", selection: sortBinding) {
-                    ForEach(WorkshopCatalogSort.allCases) { sort in
-                        Text(sort.title).tag(sort)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 274)
+    private var catalogStatusText: String {
+        if catalog.items.isEmpty, catalog.isLoading {
+            return "connecting to Steam Workshop…"
+        }
+        if catalog.isLoading {
+            return "\(catalog.items.count) results · refreshing…"
+        }
+        if catalog.isEnrichingTags {
+            return "\(catalog.items.count) results · loading tags…"
+        }
+        if catalog.tagEnrichmentUnavailable {
+            return "\(catalog.items.count) results · tags unavailable"
+        }
+        return "\(catalog.items.count) results"
+    }
 
-                Button {
-                    filterDraft = catalog.filters
-                    showingFilters = true
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "line.3.horizontal.decrease")
-                        Text("Фильтры")
-                        if catalog.filters.activeCount > 0 {
-                            Text("\(catalog.filters.activeCount)")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(minWidth: 19, minHeight: 19)
-                                .background(
-                                    WorkshopVisualStyle.accent,
-                                    in: Circle()
-                                )
-                        }
-                    }
-                    .padding(.horizontal, 11)
-                    .frame(height: 32)
-                }
-                .buttonStyle(GlassButtonStyle())
-                .popover(isPresented: $showingFilters, arrowEdge: .bottom) {
-                    WorkshopFilterPopover(filters: $filterDraft) {
-                        catalog.applyFilters(filterDraft)
-                    }
+    private var catalogToolbar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(catalogStatusText)
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(WorkshopVisualStyle.inkQuiet)
+
+                if catalog.isLoading || catalog.isEnrichingTags {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(WorkshopVisualStyle.accent)
                 }
 
                 Spacer()
 
-                if catalog.isLoading, !catalog.items.isEmpty {
-                    ProgressView()
-                        .controlSize(.small)
+                if let error = catalog.errorMessage, !catalog.items.isEmpty {
+                    Button("catalog unavailable · retry") {
+                        catalog.load()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(WorkshopVisualStyle.mature)
+                    .help(error)
                 }
-
-                Text(
-                    catalog.items.isEmpty
-                        ? "STEAM WORKSHOP"
-                        : "\(catalog.items.count) ЗАГРУЖЕНО"
-                )
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .tracking(0.8)
-                .foregroundStyle(WorkshopVisualStyle.tertiaryText)
             }
 
             if !catalog.filters.activeFilters.isEmpty {
@@ -391,15 +1048,9 @@ struct ContentView: View {
                 .scrollIndicators(.hidden)
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-    }
-
-    private var sortBinding: Binding<WorkshopCatalogSort> {
-        Binding(
-            get: { catalog.selectedSort },
-            set: { catalog.changeSort(to: $0) }
-        )
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
     }
 
     private func activeFilterChip(_ filter: WorkshopActiveFilter) -> some View {
@@ -434,18 +1085,18 @@ struct ContentView: View {
             LazyVGrid(
                 columns: [
                     GridItem(
-                        .adaptive(minimum: 180, maximum: 250),
+                        .adaptive(minimum: 210, maximum: 310),
                         spacing: 14
                     ),
                 ],
-                spacing: 14
+                spacing: 18
             ) {
                 ForEach(catalog.items) { item in
                     wallpaperCard(item)
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 24)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 26)
         }
         .scrollIndicators(.hidden)
     }
@@ -458,58 +1109,58 @@ struct ContentView: View {
             guard !download.isBusy else { return }
             catalog.selectedItem = item
         } label: {
-            ZStack(alignment: .bottomLeading) {
-                WorkshopPreviewImage(url: item.previewURL, animated: false)
+            VStack(alignment: .leading, spacing: 7) {
+                ZStack(alignment: .topLeading) {
+                    WorkshopPreviewImage(
+                        url: item.previewURL,
+                        animated: false,
+                        maxPixelSize: 480
+                    )
 
-                LinearGradient(
-                    colors: [
-                        .clear,
-                        Color(hex: 0x060A0F).opacity(0.12),
-                        Color(hex: 0x060A0F).opacity(0.92),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                    if isSelected {
+                        HStack(spacing: 5) {
+                            Rectangle()
+                                .fill(WorkshopVisualStyle.accent)
+                                .frame(width: 5, height: 12)
+                            Text("selected")
+                                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        }
+                        .foregroundStyle(WorkshopVisualStyle.ink)
+                        .padding(.horizontal, 7)
+                        .frame(height: 24)
+                        .background(Color.black.opacity(0.58), in: Capsule())
+                        .padding(8)
+                    }
+                }
+                .aspectRatio(16 / 10, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(
+                            isSelected
+                                ? WorkshopVisualStyle.accent.opacity(0.9)
+                                : Color.white.opacity(isHovered ? 0.19 : 0.07),
+                            lineWidth: isSelected ? 1.25 : 0.75
+                        )
+                }
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                    Text(item.author)
+                        .foregroundStyle(WorkshopVisualStyle.ink)
+                        .lineLimit(1)
+                    Text(cardMetadata(for: item))
                         .font(.system(size: 11, weight: .regular))
                         .foregroundStyle(WorkshopVisualStyle.secondaryText)
                         .lineLimit(1)
                 }
-                .padding(13)
-
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 24, height: 24)
-                        .background(WorkshopVisualStyle.accent, in: Circle())
-                        .padding(10)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                }
-            }
-            .aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 17, style: .continuous)
-                    .stroke(
-                        isSelected
-                            ? WorkshopVisualStyle.accent.opacity(0.82)
-                            : Color.white.opacity(isHovered ? 0.22 : 0.08),
-                        lineWidth: isSelected ? 1.25 : 0.75
-                    )
             }
             .shadow(
                 color: .black.opacity(isHovered ? 0.34 : 0.2),
-                radius: isHovered ? 16 : 8,
-                y: isHovered ? 9 : 5
+                radius: isHovered ? 10 : 4,
+                y: isHovered ? 5 : 2
             )
-            .offset(y: isHovered && !download.isBusy ? -2 : 0)
+            .offset(y: isHovered && !download.isBusy ? -1 : 0)
             .animation(
                 reduceMotion ? nil : .easeOut(duration: 0.18),
                 value: isHovered
@@ -519,66 +1170,43 @@ struct ContentView: View {
         .onHover { hovering in
             hoveredItemID = hovering ? item.id : nil
         }
+        .simultaneousGesture(
+            TapGesture(count: 2).onEnded {
+                catalog.selectedItem = item
+                showingQuickLook = true
+            }
+        )
         .onAppear {
             catalog.loadMoreIfNeeded(appearingItemID: item.id)
         }
     }
 
-    private func tagRail(
-        _ tags: [String],
-        action: @escaping (String) -> Void
-    ) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 7) {
-                ForEach(tags, id: \.self) { tag in
-                    Button {
-                        action(tag)
-                    } label: {
-                        Label(tag, systemImage: "tag")
-                            .font(.system(size: 10, weight: .medium))
-                            .padding(.horizontal, 9)
-                            .frame(height: 25)
-                            .foregroundStyle(WorkshopVisualStyle.accent)
-                            .background(WorkshopVisualStyle.accent.opacity(0.1))
-                            .clipShape(Capsule())
-                            .overlay {
-                                Capsule()
-                                    .stroke(
-                                        WorkshopVisualStyle.accent.opacity(0.2),
-                                        lineWidth: 1
-                                    )
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .help("Показать обои с тегом \(tag)")
-                }
-            }
+    private func cardMetadata(for item: WorkshopCatalogItem) -> String {
+        let type = item.tags.first {
+            WorkshopProjectType.allCases.map(\.steamTag).contains($0)
         }
-        .scrollIndicators(.hidden)
+        return [item.author, type]
+            .compactMap { $0 }
+            .joined(separator: " · ")
     }
 
     private var libraryColumn: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Label("Локальная библиотека", systemImage: "internaldrive.fill")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color(hex: 0xB6C4CE))
-
-                Spacer()
+                Text("\(library.filteredItems.count) local projects")
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(WorkshopVisualStyle.inkQuiet)
 
                 if library.isLoading {
                     ProgressView()
-                        .controlSize(.small)
-                        .tint(Color(hex: 0x66C0F4))
+                        .controlSize(.mini)
+                        .tint(WorkshopVisualStyle.accent)
                 }
 
-                Text("\(library.filteredItems.count) ЗАГРУЖЕНО")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .tracking(1.1)
-                    .foregroundStyle(Color(hex: 0x738897))
+                Spacer()
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
 
             if library.isLoading, library.items.isEmpty {
                 loadingGrid
@@ -596,18 +1224,18 @@ struct ContentView: View {
             LazyVGrid(
                 columns: [
                     GridItem(
-                        .adaptive(minimum: 180, maximum: 250),
+                        .adaptive(minimum: 210, maximum: 310),
                         spacing: 14
                     ),
                 ],
-                spacing: 14
+                spacing: 18
             ) {
                 ForEach(library.filteredItems) { item in
                     libraryCard(item)
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 24)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 26)
         }
         .scrollIndicators(.hidden)
     }
@@ -619,67 +1247,76 @@ struct ContentView: View {
         return Button {
             library.selectedItem = item
         } label: {
-            ZStack(alignment: .bottomLeading) {
-                if let previewURL = item.previewURL {
-                    WorkshopPreviewImage(url: previewURL, animated: false)
-                } else {
-                    ZStack {
-                        Color(hex: 0x14212B)
-                        Image(systemName: "shippingbox.fill")
-                            .font(.system(size: 34, weight: .semibold))
-                            .foregroundStyle(Color(hex: 0x5C7483))
+            VStack(alignment: .leading, spacing: 7) {
+                ZStack(alignment: .topLeading) {
+                    if let previewURL = item.previewURL {
+                        WorkshopPreviewImage(
+                            url: previewURL,
+                            animated: false,
+                            maxPixelSize: 480
+                        )
+                    } else {
+                        ZStack {
+                            Color.white.opacity(0.025)
+                            Image(systemName: "shippingbox")
+                                .font(.system(size: 26, weight: .regular))
+                                .foregroundStyle(WorkshopVisualStyle.inkQuiet)
+                        }
+                    }
+
+                    if isSelected {
+                        Rectangle()
+                            .fill(WorkshopVisualStyle.accent)
+                            .frame(width: 5, height: 13)
+                            .padding(10)
                     }
                 }
-
-                LinearGradient(
-                    colors: [
-                        .clear,
-                        Color(hex: 0x060A0F).opacity(0.12),
-                        Color(hex: 0x060A0F).opacity(0.94),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                .aspectRatio(16 / 10, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(
+                            isSelected
+                                ? WorkshopVisualStyle.accent.opacity(0.9)
+                                : Color.white.opacity(isHovered ? 0.19 : 0.07),
+                            lineWidth: isSelected ? 1.25 : 0.75
+                        )
+                }
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(WorkshopVisualStyle.ink)
+                        .lineLimit(1)
                     HStack(spacing: 7) {
-                        Text(item.kind)
+                        Text(item.kind.lowercased())
                         Text(formattedSize(item.sizeBytes))
                     }
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color(hex: 0xA7BCC9))
+                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(WorkshopVisualStyle.secondaryText)
                 }
-                .padding(13)
-            }
-            .aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .stroke(
-                        isSelected
-                            ? Color(hex: 0x66C0F4)
-                            : Color.white.opacity(isHovered ? 0.24 : 0.07),
-                        lineWidth: isSelected ? 2 : 1
-                    )
             }
             .shadow(
-                color: isSelected
-                    ? Color(hex: 0x2C9AD2).opacity(0.24)
-                    : .black.opacity(0.2),
-                radius: isSelected ? 18 : 8,
-                y: 6
+                color: .black.opacity(isHovered ? 0.32 : 0.18),
+                radius: isHovered ? 10 : 4,
+                y: isHovered ? 5 : 2
             )
-            .scaleEffect(isHovered ? 1.012 : 1)
-            .animation(.easeOut(duration: 0.16), value: isHovered)
+            .offset(y: isHovered ? -1 : 0)
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: 0.16),
+                value: isHovered
+            )
         }
         .buttonStyle(.plain)
         .onHover { hovering in
             hoveredItemID = hovering ? item.id : nil
         }
+        .simultaneousGesture(
+            TapGesture(count: 2).onEnded {
+                library.selectedItem = item
+                showingQuickLook = true
+            }
+        )
     }
 
     private var libraryEmptyState: some View {
@@ -705,186 +1342,6 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder
-    private var libraryInspector: some View {
-        if let item = library.selectedItem {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    libraryPreview(item)
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(item.title)
-                            .font(
-                                .system(
-                                    size: 24,
-                                    weight: .bold,
-                                    design: .rounded
-                                )
-                            )
-                            .foregroundStyle(.white)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        HStack {
-                            Label(item.kind, systemImage: "doc.fill")
-                            Spacer()
-                            Text(formattedSize(item.sizeBytes))
-                        }
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Color(hex: 0x879BA9))
-
-                        Text("#\(item.id)")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(Color(hex: 0x647987))
-
-                        if !item.tags.isEmpty {
-                            tagRail(item.tags) { tag in
-                                library.searchText = tag
-                            }
-                        }
-                    }
-
-                    Button {
-                        Task {
-                            await player.install(
-                                itemID: item.id,
-                                title: item.title
-                            )
-                        }
-                    } label: {
-                        Label(
-                            player.activeItemID == item.id
-                                ? "Переустановить обои"
-                                : "Поставить как обои",
-                            systemImage: "play.display"
-                        )
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(DownloadButtonStyle())
-
-                    HStack(spacing: 10) {
-                        Button {
-                            library.reveal(item)
-                        } label: {
-                            Label("Показать файлы", systemImage: "folder.fill")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(GlassButtonStyle())
-
-                        Button {
-                            pendingTrashItem = item
-                        } label: {
-                            Image(systemName: "trash.fill")
-                                .frame(width: 32)
-                        }
-                        .buttonStyle(GlassButtonStyle())
-                        .help("Переместить загрузку в Корзину")
-                    }
-
-                    if player.displayedItemID == item.id {
-                        libraryPlayerStatus
-                    }
-                }
-                .padding(20)
-            }
-            .scrollIndicators(.hidden)
-            .background(Color(hex: 0x0B121B).opacity(0.82))
-        } else {
-            VStack(spacing: 13) {
-                Image(systemName: "square.stack.3d.up.fill")
-                    .font(.system(size: 34, weight: .medium))
-                    .foregroundStyle(Color(hex: 0x66C0F4))
-                Text("Выбери загрузку")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color(hex: 0x8EA1AF))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(hex: 0x0B121B).opacity(0.72))
-        }
-    }
-
-    private func libraryPreview(_ item: WorkshopLibraryItem) -> some View {
-        ZStack {
-            if let previewURL = item.previewURL {
-                WorkshopPreviewImage(url: previewURL, animated: false)
-                    .scaleEffect(1.28)
-                    .blur(radius: 26)
-                    .opacity(0.52)
-
-                Color(hex: 0x08101A).opacity(0.26)
-
-                WorkshopPreviewImage(url: previewURL, animated: true)
-                    .padding(14)
-            } else {
-                Color(hex: 0x14212B)
-                Image(systemName: "shippingbox.fill")
-                    .font(.system(size: 44, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0x5C7483))
-            }
-        }
-        .frame(height: 315)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(alignment: .topLeading) {
-            Text("DOWNLOADED")
-                .font(.system(size: 9, weight: .black, design: .monospaced))
-                .tracking(1.4)
-                .foregroundStyle(Color(hex: 0xD8F3FF))
-                .padding(.horizontal, 9)
-                .frame(height: 24)
-                .background(Color(hex: 0x0A1822).opacity(0.82), in: Capsule())
-                .padding(12)
-        }
-    }
-
-    private var libraryPlayerStatus: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: playerStatusIcon)
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(playerStatusColor)
-                    .frame(width: 38, height: 38)
-                    .background(playerStatusColor.opacity(0.12), in: Circle())
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(playerStatusTitle)
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                    Text(player.statusMessage)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color(hex: 0x91A5B2))
-                }
-            }
-
-            if player.activeItemID != nil {
-                HStack(spacing: 10) {
-                    Button {
-                        if player.state == .paused {
-                            player.resume()
-                        } else {
-                            player.pause()
-                        }
-                    } label: {
-                        Label(
-                            player.state == .paused ? "Продолжить" : "Пауза",
-                            systemImage: player.state == .paused
-                                ? "play.fill"
-                                : "pause.fill"
-                        )
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(GlassButtonStyle())
-
-                    Button("Выключить") {
-                        player.stop()
-                    }
-                    .buttonStyle(GlassButtonStyle())
-                }
-            }
-        }
-        .padding(15)
-        .background(Color(hex: 0x7DE2D1).opacity(0.055))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
     private func formattedSize(_ bytes: Int64) -> String {
         ByteCountFormatter.string(
             fromByteCount: bytes,
@@ -895,21 +1352,30 @@ struct ContentView: View {
     private var loadingGrid: some View {
         ScrollView {
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 180, maximum: 250), spacing: 14)],
-                spacing: 14
+                columns: [GridItem(.adaptive(minimum: 210, maximum: 310), spacing: 14)],
+                spacing: 18
             ) {
                 ForEach(0 ..< 12, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                        .fill(Color.white.opacity(index.isMultiple(of: 3) ? 0.06 : 0.035))
-                        .aspectRatio(1, contentMode: .fit)
-                        .overlay {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(Color(hex: 0x536A79))
-                        }
+                    VStack(alignment: .leading, spacing: 7) {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(
+                                Color.white.opacity(
+                                    index.isMultiple(of: 3) ? 0.055 : 0.03
+                                )
+                            )
+                            .aspectRatio(16 / 10, contentMode: .fit)
+
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Color.white.opacity(0.055))
+                            .frame(width: 120, height: 10)
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Color.white.opacity(0.03))
+                            .frame(width: 82, height: 8)
+                    }
+                    .redacted(reason: .placeholder)
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 16)
         }
     }
 
@@ -930,324 +1396,6 @@ struct ContentView: View {
             .buttonStyle(GlassButtonStyle())
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    @ViewBuilder
-    private var inspector: some View {
-        if let item = catalog.selectedItem {
-            selectedItemInspector(item)
-        } else {
-            VStack(spacing: 14) {
-                ProgressView()
-                    .controlSize(.large)
-                    .tint(Color(hex: 0x66C0F4))
-                Text("Собираю витрину…")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color(hex: 0x8EA1AF))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(hex: 0x0B121B).opacity(0.72))
-        }
-    }
-
-    private func selectedItemInspector(_ item: WorkshopCatalogItem) -> some View {
-        ZStack {
-            WorkshopPreviewImage(url: item.previewURL, animated: false)
-                .scaleEffect(1.8)
-                .blur(radius: 72)
-                .opacity(0.2)
-                .ignoresSafeArea()
-
-            Color.black.opacity(0.24)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    cinematicPreview(item)
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(item.title)
-                            .font(.system(size: 24, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        HStack {
-                            Label(item.author, systemImage: "person.crop.circle")
-                                .lineLimit(1)
-                            Spacer()
-                            Text("#\(item.id)")
-                                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        }
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(WorkshopVisualStyle.secondaryText)
-
-                        if !item.tags.isEmpty {
-                            tagRail(item.tags) { tag in
-                                catalog.selectTag(tag)
-                            }
-                        }
-                    }
-
-                    if download.currentItemID == item.id, download.state != .idle {
-                        downloadStatus(for: item)
-                    } else {
-                        downloadActions(for: item)
-                    }
-
-                    if player.displayedItemID == item.id {
-                        playerStatus(for: item)
-                    }
-                }
-                .padding(18)
-            }
-            .scrollIndicators(.hidden)
-        }
-        .background(.ultraThinMaterial.opacity(0.72))
-    }
-
-    private func cinematicPreview(_ item: WorkshopCatalogItem) -> some View {
-        ZStack {
-            WorkshopPreviewImage(url: item.previewURL, animated: false)
-                .scaleEffect(1.28)
-                .blur(radius: 26)
-                .opacity(0.52)
-
-            Color(hex: 0x08101A).opacity(0.26)
-
-            WorkshopPreviewImage(url: item.fullPreviewURL, animated: true)
-                .padding(12)
-        }
-        .frame(height: 305)
-        .workshopGlass(cornerRadius: 22, emphasized: true)
-        .overlay(alignment: .topLeading) {
-            Text("PREVIEW")
-                .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                .tracking(1.1)
-                .foregroundStyle(Color(hex: 0xD8F3FF))
-                .padding(.horizontal, 9)
-                .frame(height: 24)
-                .background(.ultraThinMaterial, in: Capsule())
-                .padding(12)
-        }
-        .shadow(color: Color(hex: 0x66C0F4).opacity(0.13), radius: 25, y: 10)
-    }
-
-    private func downloadActions(for item: WorkshopCatalogItem) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
-            Button {
-                installOrDownload(item)
-            } label: {
-                Label(
-                    primaryActionTitle(for: item),
-                    systemImage: player.activeItemID == item.id
-                        ? "arrow.triangle.2.circlepath"
-                        : "display.and.arrow.down"
-                )
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(DownloadButtonStyle())
-
-            HStack(spacing: 10) {
-                Button {
-                    startDownload(item, autoApply: false)
-                } label: {
-                    Label("Только скачать", systemImage: "arrow.down.to.line")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(GlassButtonStyle())
-
-                Button {
-                    NSWorkspace.shared.open(item.workshopURL)
-                } label: {
-                    Image(systemName: "arrow.up.right.square")
-                        .frame(width: 32)
-                }
-                .buttonStyle(GlassButtonStyle())
-                .help("Страница Steam")
-
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(item.id, forType: .string)
-                } label: {
-                    Image(systemName: "number")
-                        .frame(width: 34)
-                }
-                .buttonStyle(GlassButtonStyle())
-                .help("Скопировать Item ID")
-            }
-
-            Label(
-                "scene.pkg: первый статический image-layer уже работает; "
-                    + "эффекты, частицы и SceneScript — следующий этап.",
-                systemImage: "play.rectangle.on.rectangle"
-            )
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(Color(hex: 0x718796))
-            .padding(.top, 3)
-        }
-    }
-
-    @ViewBuilder
-    private func downloadStatus(for item: WorkshopCatalogItem) -> some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack(spacing: 10) {
-                statusIcon
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(statusTitle)
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                    Text(download.statusMessage)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color(hex: 0x91A5B2))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            if download.state == .authorizing {
-                VStack(spacing: 11) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 17, style: .continuous)
-                            .fill(.white)
-
-                        if let qrImage = download.qrImage {
-                            Image(nsImage: qrImage)
-                                .interpolation(.none)
-                                .resizable()
-                                .scaledToFit()
-                                .padding(12)
-                        } else {
-                            ProgressView()
-                                .tint(Color(hex: 0x2C72AA))
-                        }
-                    }
-                    .frame(width: 220, height: 220)
-
-                    Text(WorkshopAuthenticationMessages.qrInstructions)
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color(hex: 0xBFD0DA))
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-            }
-
-            if download.state == .checkingAuthorization
-                || download.state == .downloading
-            {
-                if let progress = download.progress {
-                    ProgressView(value: progress)
-                        .tint(Color(hex: 0x66C0F4))
-                } else {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(Color(hex: 0x66C0F4))
-                }
-            }
-
-            if download.isBusy {
-                Button("Остановить") {
-                    autoApplyIntent.clear()
-                    download.cancel()
-                }
-                .buttonStyle(GlassButtonStyle())
-                .frame(maxWidth: .infinity)
-            } else if download.state == .success {
-                Button {
-                    download.revealDestination()
-                } label: {
-                    Label("Показать файлы в Finder", systemImage: "folder.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(DownloadButtonStyle())
-            } else {
-                Button("Попробовать снова") {
-                    startDownload(
-                        item,
-                        autoApply: autoApplyIntent.matches(itemID: item.id)
-                    )
-                }
-                .buttonStyle(DownloadButtonStyle())
-            }
-        }
-        .padding(15)
-        .background(Color.white.opacity(0.045))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.white.opacity(0.07), lineWidth: 1)
-        }
-    }
-
-    private func playerStatus(
-        for item: WorkshopCatalogItem
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: playerStatusIcon)
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(playerStatusColor)
-                    .frame(width: 38, height: 38)
-                    .background(playerStatusColor.opacity(0.12), in: Circle())
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(playerStatusTitle)
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                    Text(player.statusMessage)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color(hex: 0x91A5B2))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            if player.state == .preparing {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(Color(hex: 0x7DE2D1))
-            }
-
-            if player.activeItemID == item.id {
-                HStack(spacing: 10) {
-                    Button {
-                        if player.state == .paused {
-                            player.resume()
-                        } else {
-                            player.pause()
-                        }
-                    } label: {
-                        Label(
-                            player.state == .paused ? "Продолжить" : "Пауза",
-                            systemImage: player.state == .paused
-                                ? "play.fill"
-                                : "pause.fill"
-                        )
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(GlassButtonStyle())
-
-                    Button("Выключить") {
-                        player.stop()
-                    }
-                    .buttonStyle(GlassButtonStyle())
-                }
-            }
-        }
-        .padding(15)
-        .background(Color(hex: 0x7DE2D1).opacity(0.055))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(playerStatusColor.opacity(0.16), lineWidth: 1)
-        }
-    }
-
-    private func primaryActionTitle(
-        for item: WorkshopCatalogItem
-    ) -> String {
-        if player.activeItemID == item.id {
-            return "Переустановить обои"
-        }
-        return player.hasDownloadedItem(item.id)
-            ? "Поставить как обои"
-            : "Скачать и поставить"
     }
 
     private func installOrDownload(_ item: WorkshopCatalogItem) {
@@ -1291,180 +1439,6 @@ struct ContentView: View {
         }
     }
 
-    private var playerStatusTitle: String {
-        switch player.state {
-        case .idle: "Плеер выключен"
-        case .preparing: "Готовлю живые обои"
-        case .playing: "Сейчас на рабочем столе"
-        case .paused: "Живые обои на паузе"
-        case .failure: "Этот проект не запустился"
-        }
-    }
-
-    private var playerStatusIcon: String {
-        switch player.state {
-        case .idle: "display"
-        case .preparing: "gearshape.2.fill"
-        case .playing: "play.display"
-        case .paused: "pause.circle.fill"
-        case .failure: "exclamationmark.triangle.fill"
-        }
-    }
-
-    private var playerStatusColor: Color {
-        player.state == .failure
-            ? Color(hex: 0xFF786B)
-            : Color(hex: 0x7DE2D1)
-    }
-
-    private var statusTitle: String {
-        switch download.state {
-        case .checkingAuthorization: "Проверяю Steam"
-        case .authorizing: "Разреши доступ один раз"
-        case .downloading: "Файлы в пути"
-        case .success: "Файлы готовы"
-        case .failure: "Не удалось скачать"
-        case .idle: "Готов к загрузке"
-        }
-    }
-
-    private var statusIcon: some View {
-        let icon: String = switch download.state {
-        case .checkingAuthorization, .downloading: "arrow.down.circle.fill"
-        case .authorizing: "qrcode.viewfinder"
-        case .success: "checkmark.circle.fill"
-        case .failure: "exclamationmark.triangle.fill"
-        case .idle: "shippingbox.fill"
-        }
-        let color = download.state == .failure
-            ? Color(hex: 0xFF786B)
-            : Color(hex: 0x66C0F4)
-
-        return Image(systemName: icon)
-            .font(.system(size: 19, weight: .semibold))
-            .foregroundStyle(color)
-            .frame(width: 38, height: 38)
-            .background(color.opacity(0.12), in: Circle())
-    }
-}
-
-@MainActor
-private final class WorkshopImageLoader: ObservableObject {
-    @Published private(set) var image: NSImage?
-    @Published private(set) var failed = false
-
-    private static let cache = NSCache<NSURL, NSImage>()
-
-    func load(_ url: URL) async {
-        if let cached = Self.cache.object(forKey: url as NSURL) {
-            image = cached
-            failed = false
-            return
-        }
-
-        if url.isFileURL {
-            guard let loadedImage = NSImage(contentsOf: url) else {
-                failed = true
-                return
-            }
-            Self.cache.setObject(loadedImage, forKey: url as NSURL)
-            image = loadedImage
-            failed = false
-            return
-        }
-
-        do {
-            var request = URLRequest(url: url)
-            request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-            request.timeoutInterval = 20
-
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard
-                let httpResponse = response as? HTTPURLResponse,
-                (200 ..< 300).contains(httpResponse.statusCode),
-                let loadedImage = NSImage(data: data)
-            else {
-                failed = true
-                return
-            }
-
-            Self.cache.setObject(loadedImage, forKey: url as NSURL)
-            image = loadedImage
-            failed = false
-        } catch is CancellationError {
-            return
-        } catch {
-            failed = true
-        }
-    }
-}
-
-private struct WorkshopPreviewImage: View {
-    let url: URL
-    let animated: Bool
-    @StateObject private var loader = WorkshopImageLoader()
-
-    var body: some View {
-        Group {
-            if let image = loader.image {
-                if animated {
-                    AnimatedWorkshopImage(image: image)
-                } else {
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFill()
-                }
-            } else if loader.failed {
-                ZStack {
-                    Color(hex: 0x16212B)
-                    Image(systemName: "photo")
-                        .font(.system(size: 24, weight: .medium))
-                        .foregroundStyle(Color(hex: 0x526775))
-                }
-            } else {
-                ZStack {
-                    Color(hex: 0x111B25)
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(Color(hex: 0x5C7483))
-                }
-            }
-        }
-        .clipped()
-        .task(id: url) {
-            await loader.load(url)
-        }
-    }
-}
-
-private struct AnimatedWorkshopImage: NSViewRepresentable {
-    let image: NSImage
-
-    func makeNSView(context: Context) -> NSImageView {
-        let imageView = WorkshopNSImageView()
-        imageView.imageScaling = .scaleProportionallyUpOrDown
-        imageView.imageAlignment = .alignCenter
-        imageView.animates = true
-        imageView.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        imageView.setContentHuggingPriority(.defaultLow, for: .vertical)
-        imageView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        imageView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        return imageView
-    }
-
-    func updateNSView(_ imageView: NSImageView, context: Context) {
-        imageView.image = image
-        imageView.animates = true
-    }
-}
-
-private final class WorkshopNSImageView: NSImageView {
-    override var intrinsicContentSize: NSSize {
-        NSSize(
-            width: NSView.noIntrinsicMetric,
-            height: NSView.noIntrinsicMetric
-        )
-    }
 }
 
 struct DownloadButtonStyle: ButtonStyle {
@@ -1473,27 +1447,41 @@ struct DownloadButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.13))
             .padding(.horizontal, 16)
             .frame(height: 46)
             .background(
-                LinearGradient(
-                    colors: isEnabled
-                        ? [Color(red: 0.26, green: 0.67, blue: 1), Color(red: 0.10, green: 0.48, blue: 0.95)]
-                        : [Color.gray.opacity(0.55), Color.gray.opacity(0.4)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
+                isEnabled
+                    ? WorkshopVisualStyle.accent
+                    : WorkshopVisualStyle.inkQuiet.opacity(0.45)
             )
             .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .shadow(
-                color: isEnabled
-                    ? Color(hex: 0x2C9AD2).opacity(0.22)
-                    : .clear,
-                radius: 14,
-                y: 7
+                color: .black.opacity(isEnabled ? 0.2 : 0),
+                radius: 10,
+                y: 5
             )
+    }
+}
+
+struct TerminalPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.13))
+            .padding(.horizontal, 11)
+            .frame(height: 32)
+            .background(
+                isEnabled
+                    ? WorkshopVisualStyle.accent.opacity(
+                        configuration.isPressed ? 0.75 : 1
+                    )
+                    : WorkshopVisualStyle.inkQuiet.opacity(0.36)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -1501,15 +1489,14 @@ struct GlassButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Color.white.opacity(0.84))
-            .padding(.horizontal, 12)
-            .frame(height: 38)
-            .background(.ultraThinMaterial)
-            .background(Color.white.opacity(configuration.isPressed ? 0.09 : 0.025))
-            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .foregroundStyle(WorkshopVisualStyle.ink.opacity(0.88))
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(Color.black.opacity(configuration.isPressed ? 0.24 : 0.13))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .stroke(Color.white.opacity(0.07), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(WorkshopVisualStyle.hairline, lineWidth: 0.75)
             }
     }
 }
@@ -1517,13 +1504,12 @@ struct GlassButtonStyle: ButtonStyle {
 struct GlassIconButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(Color.white.opacity(0.78))
-            .background(.ultraThinMaterial)
-            .background(Color.white.opacity(configuration.isPressed ? 0.09 : 0.025))
-            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .foregroundStyle(WorkshopVisualStyle.ink.opacity(0.8))
+            .background(Color.black.opacity(configuration.isPressed ? 0.24 : 0.13))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .stroke(Color.white.opacity(0.07), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(WorkshopVisualStyle.hairline, lineWidth: 0.75)
             }
     }
 }
