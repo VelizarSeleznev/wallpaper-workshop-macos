@@ -705,6 +705,72 @@ private final class IntegratedWallpaperWindow: NSWindow {
     override var canBecomeMain: Bool { false }
 }
 
+enum WallpaperImageLayout {
+    static func aspectFillRect(
+        imageSize: CGSize,
+        bounds: CGRect
+    ) -> CGRect {
+        guard
+            imageSize.width > 0,
+            imageSize.height > 0,
+            bounds.width > 0,
+            bounds.height > 0
+        else {
+            return bounds
+        }
+
+        let scale = max(
+            bounds.width / imageSize.width,
+            bounds.height / imageSize.height
+        )
+        let destinationSize = CGSize(
+            width: imageSize.width * scale,
+            height: imageSize.height * scale
+        )
+        return CGRect(
+            x: bounds.midX - destinationSize.width / 2,
+            y: bounds.midY - destinationSize.height / 2,
+            width: destinationSize.width,
+            height: destinationSize.height
+        )
+    }
+}
+
+private final class AspectFillImageView: NSView {
+    let image: NSImage
+
+    init(frame: CGRect, image: NSImage) {
+        self.image = image
+        super.init(frame: frame)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isOpaque: Bool { true }
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.black.setFill()
+        dirtyRect.fill()
+
+        let destination = WallpaperImageLayout.aspectFillRect(
+            imageSize: image.size,
+            bounds: bounds
+        )
+        image.draw(
+            in: destination,
+            from: .zero,
+            operation: .copy,
+            fraction: 1,
+            respectFlipped: true,
+            hints: [.interpolation: NSImageInterpolation.high]
+        )
+    }
+}
+
 @MainActor
 private final class IntegratedWallpaperPlayback {
     let project: ResolvedWallpaperProject
@@ -714,6 +780,7 @@ private final class IntegratedWallpaperPlayback {
     private var looper: AVPlayerLooper?
     private var playerLayer: AVPlayerLayer?
     private var imageView: NSImageView?
+    private var staticImageView: AspectFillImageView?
     private var webView: WKWebView?
 
     init(project: ResolvedWallpaperProject) {
@@ -728,8 +795,10 @@ private final class IntegratedWallpaperPlayback {
         switch project.kind {
         case .video:
             installVideo(in: contentView, screen: screen)
-        case .gif, .image, .scene:
-            installImage(in: contentView)
+        case .gif:
+            installAnimatedImage(in: contentView)
+        case .image, .scene:
+            installStaticImage(in: contentView)
         case .web:
             installWeb(in: contentView)
         }
@@ -762,11 +831,13 @@ private final class IntegratedWallpaperPlayback {
         webView?.stopLoading()
         webView?.removeFromSuperview()
         imageView?.removeFromSuperview()
+        staticImageView?.removeFromSuperview()
         looper = nil
         player = nil
         playerLayer = nil
         webView = nil
         imageView = nil
+        staticImageView = nil
         window?.orderOut(nil)
         window?.close()
         window = nil
@@ -795,16 +866,24 @@ private final class IntegratedWallpaperPlayback {
         queuePlayer.play()
     }
 
-    private func installImage(in contentView: NSView) {
+    private func installAnimatedImage(in contentView: NSView) {
         guard let image = NSImage(contentsOf: project.mediaURL) else { return }
         let view = NSImageView(frame: contentView.bounds)
         view.autoresizingMask = [.width, .height]
         view.image = image
         view.imageAlignment = .alignCenter
         view.imageScaling = .scaleProportionallyUpOrDown
-        view.animates = project.kind == .gif
+        view.animates = true
         contentView.addSubview(view)
         imageView = view
+    }
+
+    private func installStaticImage(in contentView: NSView) {
+        guard let image = NSImage(contentsOf: project.mediaURL) else { return }
+        let view = AspectFillImageView(frame: contentView.bounds, image: image)
+        view.autoresizingMask = [.width, .height]
+        contentView.addSubview(view)
+        staticImageView = view
     }
 
     private func installWeb(in contentView: NSView) {

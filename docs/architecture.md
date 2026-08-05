@@ -13,7 +13,9 @@ wallpaper runtime are all built from this repository.
   content into the application repository.
 - `WallpaperPlayer.swift` resolves supported Wallpaper Engine project files
   and renders them in desktop-level AppKit windows using AVFoundation, WebKit,
-  and native image views.
+  and native image views. Static images and extracted scene frames use centered
+  aspect-fill cropping so display aspect-ratio differences cannot expose the
+  window's black background.
 - `WESceneRuntime` is a narrow C++/C-ABI, read-only package VFS adapted from
   `linux-wallpaperengine` at the pinned revision recorded in the third-party
   notices. It validates the package directory and serves bounded entry reads.
