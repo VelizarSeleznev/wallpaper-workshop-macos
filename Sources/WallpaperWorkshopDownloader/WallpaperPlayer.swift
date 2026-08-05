@@ -42,8 +42,8 @@ enum WallpaperProjectError: LocalizedError, Equatable {
         case let .missingMedia(name):
             "В проекте указан файл \(name), но его нет в загрузке."
         case .unsupportedScene:
-            "Это проприетарная сцена Wallpaper Engine (scene.pkg). "
-                + "OSS-плееры не умеют её воспроизводить."
+            "Это сцена Wallpaper Engine (scene.pkg). "
+                + "Этот билд пока не содержит совместимый scene runtime."
         case .unsupportedApplication:
             "Этот проект запускает Windows-приложение и не работает на macOS."
         case let .unsupportedFormat(extensionName):

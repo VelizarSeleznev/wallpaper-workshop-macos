@@ -43,6 +43,10 @@ struct WallpaperProjectResolverTests {
                 in: directory
             )
         }
+        #expect(
+            WallpaperProjectError.unsupportedScene.errorDescription?
+                .contains("пока не содержит совместимый scene runtime") == true
+        )
     }
 
     @Test

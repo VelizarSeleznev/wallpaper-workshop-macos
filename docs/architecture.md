@@ -27,9 +27,10 @@ are never part of this source repository or its releases.
 
 The integrated runtime plays video, GIF, static-image, and local web projects.
 Wallpaper Engine `scene.pkg` projects and Windows application projects are
-currently download-only. Any future scene implementation must be independently
-reviewed for technical feasibility, content rights, and GPL compatibility
-before it is merged.
+currently download-only. Scene playback is technically feasible but requires a
+substantial compatible runtime; see `scene-runtime-research.md`. Any future
+implementation must be independently reviewed for content rights, security,
+and GPL compatibility before it is merged.
 
 ## License provenance
 

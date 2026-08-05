@@ -35,7 +35,7 @@ The UI is currently Russian; localization contributions are welcome.
 | Video | Plays natively |
 | GIF / image | Plays natively |
 | Local web | Plays through WebKit |
-| `scene.pkg` scene | Download-only; runtime research in progress |
+| `scene.pkg` scene | Download-only in this build; runtime is feasible but not yet bundled |
 | Windows application | Download-only; cannot run natively |
 
 ## Requirements
@@ -80,7 +80,9 @@ Downloaded items are stored in:
 ```
 
 For component ownership and external boundaries, see
-[`docs/architecture.md`](docs/architecture.md).
+[`docs/architecture.md`](docs/architecture.md). The evidence, candidate-runtime
+decision, and proposed macOS port are in
+[`docs/scene-runtime-research.md`](docs/scene-runtime-research.md).
 
 ## License
 
