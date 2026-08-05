@@ -46,6 +46,9 @@ struct ContentView: View {
     @State private var autoApplyIntent = WorkshopAutoApplyIntent()
     @State private var collectionMode = CollectionMode.storefront
     @State private var pendingTrashItem: WorkshopLibraryItem?
+    @State private var filterDraft = WorkshopCatalogFilters()
+    @State private var showingFilters = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -96,17 +99,23 @@ struct ContentView: View {
 
     private var catalogBackground: some View {
         ZStack {
-            Color(hex: 0x080D14)
+            WorkshopVisualStyle.canvas
 
             LinearGradient(
                 colors: [
-                    Color(hex: 0x132534).opacity(0.78),
-                    Color.clear,
-                    Color(hex: 0x07101A),
+                    Color(red: 0.11, green: 0.23, blue: 0.36).opacity(0.7),
+                    Color(red: 0.07, green: 0.10, blue: 0.17).opacity(0.45),
+                    Color(red: 0.03, green: 0.04, blue: 0.07),
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
+
+            Circle()
+                .fill(WorkshopVisualStyle.accent.opacity(0.11))
+                .frame(width: 520, height: 520)
+                .blur(radius: 110)
+                .offset(x: 380, y: -260)
         }
         .ignoresSafeArea()
     }
@@ -114,26 +123,23 @@ struct ContentView: View {
     private var topBar: some View {
         HStack(spacing: 18) {
             HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(Color(hex: 0x66C0F4))
-                    Image(systemName: "square.grid.2x2.fill")
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundStyle(Color(hex: 0x08111A))
-                }
-                .frame(width: 42, height: 42)
+                Image(systemName: "sparkles.rectangle.stack.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(WorkshopVisualStyle.accent)
+                    .frame(width: 42, height: 42)
+                    .workshopGlass(cornerRadius: 12, emphasized: true)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("WALLPAPER WORKSHOP")
-                        .font(.system(size: 11, weight: .black, design: .rounded))
-                        .tracking(1.55)
-                        .foregroundStyle(Color(hex: 0x66C0F4))
+                    Text("Wallpaper Workshop")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(WorkshopVisualStyle.secondaryText)
                     Text(
                         collectionMode == .storefront
-                            ? "Витрина файлов"
+                            ? "Витрина"
                             : "Мои загрузки"
                     )
-                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                        .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(.white)
                 }
             }
@@ -169,7 +175,7 @@ struct ContentView: View {
                             ? "play.fill"
                             : "pause.fill"
                     )
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 12)
                     .frame(height: 38)
                 }
@@ -193,15 +199,16 @@ struct ContentView: View {
                         ? "square.stack.3d.up.fill"
                         : "square.grid.2x2.fill"
                 )
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .font(.system(size: 13, weight: .semibold))
                     .padding(.horizontal, 14)
                     .frame(height: 38)
             }
             .buttonStyle(GlassButtonStyle())
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 15)
-        .background(Color(hex: 0x0B121B).opacity(0.88))
+        .padding(.horizontal, 20)
+        .padding(.vertical, 13)
+        .background(.ultraThinMaterial)
+        .background(Color.black.opacity(0.1))
     }
 
     private var searchField: some View {
@@ -217,7 +224,7 @@ struct ContentView: View {
                 text: searchTextBinding
             )
                 .textFieldStyle(.plain)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(.white)
                 .onSubmit {
                     if collectionMode == .storefront {
@@ -247,12 +254,7 @@ struct ContentView: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 40)
-        .background(Color.white.opacity(0.065))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.white.opacity(0.08), lineWidth: 1)
-        }
+        .workshopGlass(cornerRadius: 12, emphasized: true)
     }
 
     private var searchTextBinding: Binding<String> {
@@ -315,59 +317,116 @@ struct ContentView: View {
     }
 
     private var catalogToolbar: some View {
-        HStack(spacing: 8) {
-            ForEach(WorkshopCatalogSort.allCases) { sort in
-                Button {
-                    catalog.changeSort(to: sort)
-                } label: {
-                    Text(sort.title)
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .padding(.horizontal, 14)
-                        .frame(height: 34)
-                        .background(
-                            catalog.selectedSort == sort
-                                ? Color(hex: 0x66C0F4)
-                                : Color.white.opacity(0.055)
-                        )
-                        .foregroundStyle(
-                            catalog.selectedSort == sort
-                                ? Color(hex: 0x07111A)
-                                : Color(hex: 0xB6C4CE)
-                        )
-                        .clipShape(Capsule())
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Picker("Сортировка", selection: sortBinding) {
+                    ForEach(WorkshopCatalogSort.allCases) { sort in
+                        Text(sort.title).tag(sort)
+                    }
                 }
-                .buttonStyle(.plain)
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 274)
+
+                Button {
+                    filterDraft = catalog.filters
+                    showingFilters = true
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "line.3.horizontal.decrease")
+                        Text("Фильтры")
+                        if catalog.filters.activeCount > 0 {
+                            Text("\(catalog.filters.activeCount)")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(minWidth: 19, minHeight: 19)
+                                .background(
+                                    WorkshopVisualStyle.accent,
+                                    in: Circle()
+                                )
+                        }
+                    }
+                    .padding(.horizontal, 11)
+                    .frame(height: 32)
+                }
+                .buttonStyle(GlassButtonStyle())
+                .popover(isPresented: $showingFilters, arrowEdge: .bottom) {
+                    WorkshopFilterPopover(filters: $filterDraft) {
+                        catalog.applyFilters(filterDraft)
+                    }
+                }
+
+                Spacer()
+
+                if catalog.isLoading, !catalog.items.isEmpty {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+
+                Text(
+                    catalog.items.isEmpty
+                        ? "STEAM WORKSHOP"
+                        : "\(catalog.items.count) ЗАГРУЖЕНО"
+                )
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .tracking(0.8)
+                .foregroundStyle(WorkshopVisualStyle.tertiaryText)
             }
 
-            Spacer()
+            if !catalog.filters.activeFilters.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 7) {
+                        ForEach(catalog.filters.activeFilters) { filter in
+                            activeFilterChip(filter)
+                        }
 
-            if let selectedTag = catalog.selectedTag {
-                Button {
-                    catalog.clearTag()
-                } label: {
-                    Label("#\(selectedTag)", systemImage: "xmark")
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .padding(.horizontal, 10)
-                        .frame(height: 28)
-                        .background(Color(hex: 0x66C0F4).opacity(0.16))
-                        .clipShape(Capsule())
+                        Button("Сбросить") {
+                            catalog.clearFilters()
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(WorkshopVisualStyle.secondaryText)
+                    }
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color(hex: 0x8FD8FF))
-                .help("Снять фильтр по тегу")
+                .scrollIndicators(.hidden)
             }
-
-            Text(
-                catalog.items.isEmpty
-                    ? "STEAM WORKSHOP"
-                    : "\(catalog.items.count) ЗАГРУЖЕНО"
-            )
-            .font(.system(size: 10, weight: .bold, design: .monospaced))
-            .tracking(1.1)
-            .foregroundStyle(Color(hex: 0x738897))
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 13)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+    }
+
+    private var sortBinding: Binding<WorkshopCatalogSort> {
+        Binding(
+            get: { catalog.selectedSort },
+            set: { catalog.changeSort(to: $0) }
+        )
+    }
+
+    private func activeFilterChip(_ filter: WorkshopActiveFilter) -> some View {
+        let tint = filter.isMature
+            ? WorkshopVisualStyle.mature
+            : WorkshopVisualStyle.accent
+
+        return Button {
+            catalog.removeFilter(tag: filter.steamTag)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: filter.systemImage)
+                Text(filter.title)
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 9)
+            .frame(height: 26)
+            .background(tint.opacity(0.12), in: Capsule())
+            .overlay {
+                Capsule().stroke(tint.opacity(0.25), lineWidth: 0.75)
+            }
+        }
+        .buttonStyle(.plain)
+        .help("Снять фильтр \(filter.title)")
     }
 
     private var wallpaperGrid: some View {
@@ -414,36 +473,47 @@ struct ContentView: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title)
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(2)
                     Text(item.author)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color(hex: 0xB4C4CE))
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(WorkshopVisualStyle.secondaryText)
                         .lineLimit(1)
                 }
                 .padding(13)
+
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 24, height: 24)
+                        .background(WorkshopVisualStyle.accent, in: Circle())
+                        .padding(10)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                }
             }
             .aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                RoundedRectangle(cornerRadius: 17, style: .continuous)
                     .stroke(
                         isSelected
-                            ? Color(hex: 0x66C0F4)
-                            : Color.white.opacity(isHovered ? 0.24 : 0.07),
-                        lineWidth: isSelected ? 2 : 1
+                            ? WorkshopVisualStyle.accent.opacity(0.82)
+                            : Color.white.opacity(isHovered ? 0.22 : 0.08),
+                        lineWidth: isSelected ? 1.25 : 0.75
                     )
             }
             .shadow(
-                color: isSelected
-                    ? Color(hex: 0x2C9AD2).opacity(0.24)
-                    : .black.opacity(0.2),
-                radius: isSelected ? 18 : 8,
-                y: 6
+                color: .black.opacity(isHovered ? 0.34 : 0.2),
+                radius: isHovered ? 16 : 8,
+                y: isHovered ? 9 : 5
             )
-            .scaleEffect(isHovered && !download.isBusy ? 1.012 : 1)
-            .animation(.easeOut(duration: 0.16), value: isHovered)
+            .offset(y: isHovered && !download.isBusy ? -2 : 0)
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: 0.18),
+                value: isHovered
+            )
         }
         .buttonStyle(.plain)
         .onHover { hovering in
@@ -464,23 +534,17 @@ struct ContentView: View {
                     Button {
                         action(tag)
                     } label: {
-                        Text("#\(tag)")
-                            .font(
-                                .system(
-                                    size: 10,
-                                    weight: .bold,
-                                    design: .rounded
-                                )
-                            )
+                        Label(tag, systemImage: "tag")
+                            .font(.system(size: 10, weight: .medium))
                             .padding(.horizontal, 9)
                             .frame(height: 25)
-                            .foregroundStyle(Color(hex: 0xA9DFFF))
-                            .background(Color(hex: 0x66C0F4).opacity(0.1))
+                            .foregroundStyle(WorkshopVisualStyle.accent)
+                            .background(WorkshopVisualStyle.accent.opacity(0.1))
                             .clipShape(Capsule())
                             .overlay {
                                 Capsule()
                                     .stroke(
-                                        Color(hex: 0x66C0F4).opacity(0.16),
+                                        WorkshopVisualStyle.accent.opacity(0.2),
                                         lineWidth: 1
                                     )
                             }
@@ -887,47 +951,57 @@ struct ContentView: View {
     }
 
     private func selectedItemInspector(_ item: WorkshopCatalogItem) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                cinematicPreview(item)
+        ZStack {
+            WorkshopPreviewImage(url: item.previewURL, animated: false)
+                .scaleEffect(1.8)
+                .blur(radius: 72)
+                .opacity(0.2)
+                .ignoresSafeArea()
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(item.title)
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .fixedSize(horizontal: false, vertical: true)
+            Color.black.opacity(0.24)
 
-                    HStack {
-                        Label(item.author, systemImage: "person.crop.circle")
-                            .lineLimit(1)
-                        Spacer()
-                        Text("#\(item.id)")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color(hex: 0x879BA9))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    cinematicPreview(item)
 
-                    if !item.tags.isEmpty {
-                        tagRail(item.tags) { tag in
-                            catalog.selectTag(tag)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(item.title)
+                            .font(.system(size: 24, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        HStack {
+                            Label(item.author, systemImage: "person.crop.circle")
+                                .lineLimit(1)
+                            Spacer()
+                            Text("#\(item.id)")
+                                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        }
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(WorkshopVisualStyle.secondaryText)
+
+                        if !item.tags.isEmpty {
+                            tagRail(item.tags) { tag in
+                                catalog.selectTag(tag)
+                            }
                         }
                     }
-                }
 
-                if download.currentItemID == item.id, download.state != .idle {
-                    downloadStatus(for: item)
-                } else {
-                    downloadActions(for: item)
-                }
+                    if download.currentItemID == item.id, download.state != .idle {
+                        downloadStatus(for: item)
+                    } else {
+                        downloadActions(for: item)
+                    }
 
-                if player.displayedItemID == item.id {
-                    playerStatus(for: item)
+                    if player.displayedItemID == item.id {
+                        playerStatus(for: item)
+                    }
                 }
+                .padding(18)
             }
-            .padding(20)
+            .scrollIndicators(.hidden)
         }
-        .scrollIndicators(.hidden)
-        .background(Color(hex: 0x0B121B).opacity(0.82))
+        .background(.ultraThinMaterial.opacity(0.72))
     }
 
     private func cinematicPreview(_ item: WorkshopCatalogItem) -> some View {
@@ -940,18 +1014,18 @@ struct ContentView: View {
             Color(hex: 0x08101A).opacity(0.26)
 
             WorkshopPreviewImage(url: item.fullPreviewURL, animated: true)
-                .padding(14)
+                .padding(12)
         }
-        .frame(height: 315)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .frame(height: 305)
+        .workshopGlass(cornerRadius: 22, emphasized: true)
         .overlay(alignment: .topLeading) {
             Text("PREVIEW")
-                .font(.system(size: 9, weight: .black, design: .monospaced))
-                .tracking(1.4)
+                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                .tracking(1.1)
                 .foregroundStyle(Color(hex: 0xD8F3FF))
                 .padding(.horizontal, 9)
                 .frame(height: 24)
-                .background(Color(hex: 0x0A1822).opacity(0.82), in: Capsule())
+                .background(.ultraThinMaterial, in: Capsule())
                 .padding(12)
         }
         .shadow(color: Color(hex: 0x66C0F4).opacity(0.13), radius: 25, y: 10)
@@ -1393,19 +1467,19 @@ private final class WorkshopNSImageView: NSImageView {
     }
 }
 
-private struct DownloadButtonStyle: ButtonStyle {
+struct DownloadButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 14, weight: .black, design: .rounded))
-            .foregroundStyle(Color(hex: 0x07111A))
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white)
             .padding(.horizontal, 16)
             .frame(height: 46)
             .background(
                 LinearGradient(
                     colors: isEnabled
-                        ? [Color(hex: 0x7DDBFF), Color(hex: 0x4CA9DC)]
+                        ? [Color(red: 0.26, green: 0.67, blue: 1), Color(red: 0.10, green: 0.48, blue: 0.95)]
                         : [Color.gray.opacity(0.55), Color.gray.opacity(0.4)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
@@ -1423,16 +1497,15 @@ private struct DownloadButtonStyle: ButtonStyle {
     }
 }
 
-private struct GlassButtonStyle: ButtonStyle {
+struct GlassButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: .bold, design: .rounded))
-            .foregroundStyle(Color(hex: 0xC5D3DC))
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Color.white.opacity(0.84))
             .padding(.horizontal, 12)
             .frame(height: 38)
-            .background(
-                Color.white.opacity(configuration.isPressed ? 0.11 : 0.065)
-            )
+            .background(.ultraThinMaterial)
+            .background(Color.white.opacity(configuration.isPressed ? 0.09 : 0.025))
             .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -1441,13 +1514,12 @@ private struct GlassButtonStyle: ButtonStyle {
     }
 }
 
-private struct GlassIconButtonStyle: ButtonStyle {
+struct GlassIconButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(Color(hex: 0xB9CAD4))
-            .background(
-                Color.white.opacity(configuration.isPressed ? 0.11 : 0.065)
-            )
+            .foregroundStyle(Color.white.opacity(0.78))
+            .background(.ultraThinMaterial)
+            .background(Color.white.opacity(configuration.isPressed ? 0.09 : 0.025))
             .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
