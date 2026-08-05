@@ -34,7 +34,7 @@ struct ScenePackageEntry: Equatable, Sendable {
 }
 
 final class ScenePackageArchive {
-    private static let maximumDataReadSize: UInt64 = 16 * 1024 * 1024
+    private static let maximumDataReadSize: UInt64 = 64 * 1024 * 1024
 
     private var handle: OpaquePointer?
 

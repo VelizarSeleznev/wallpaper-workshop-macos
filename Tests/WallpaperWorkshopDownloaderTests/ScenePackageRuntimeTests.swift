@@ -73,6 +73,18 @@ struct ScenePackageRuntimeTests {
     }
 
     @Test
+    func readsLargeTextureWithinRuntimeSafetyLimit() throws {
+        let expected = Data(count: 16 * 1024 * 1024 + 1)
+        let packageURL = try writePackage(
+            entries: [("materials/large.tex", expected)]
+        )
+        let archive = try ScenePackageArchive(url: packageURL)
+        let entry = try #require(archive.entry(named: "materials/large.tex"))
+
+        #expect(try archive.data(for: entry).count == expected.count)
+    }
+
+    @Test
     func resolvesStaticImageLayerFromSceneGraph() throws {
         let scene = Data(
             #"{"objects":[{"image":"models/image.json"}]}"#.utf8

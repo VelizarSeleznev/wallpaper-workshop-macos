@@ -120,14 +120,14 @@ enum WallpaperProjectResolver {
             switch projectType {
             case "scene":
                 guard let fileName, !fileName.isEmpty else {
-                    throw WallpaperProjectError.missingMedia("scene.pkg")
+                    throw WallpaperProjectError.missingMedia("scene.json")
                 }
                 let packageURL = try projectFileURL(
-                    named: fileName,
+                    named: "scene.pkg",
                     relativeTo: projectJSON.deletingLastPathComponent()
                 )
                 guard fileManager.fileExists(atPath: packageURL.path) else {
-                    throw WallpaperProjectError.missingMedia(fileName)
+                    throw WallpaperProjectError.missingMedia("scene.pkg")
                 }
                 return ResolvedWallpaperProject(
                     itemID: itemID,
