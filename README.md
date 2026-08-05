@@ -19,7 +19,12 @@ runtime live in this repository; there is no separate private wallpaper engine.
 - Live Steam Workshop catalog with trending, top-rated, newest, search, and
   composable type, genre, feature, and age filters (including Wallpaper
   Engine's `Mature` / 18+ rating)
+- Transparent terminal-style macOS interface with a non-overlapping selection
+  sidebar and Space-bar Quick Look for remote and downloaded projects
 - Invisible infinite-scroll loading with unique-item deduplication
+- Immediate catalog cards followed by background tag enrichment, plus a
+  bounded, coalescing image pipeline so scrolling cannot start an unbounded
+  number of network/decode jobs
 - Steam Mobile QR authentication through DepotDownloader
 - Searchable local download library with previews, metadata, Finder reveal,
   and recoverable move-to-Trash

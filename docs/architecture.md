@@ -7,13 +7,21 @@ wallpaper runtime are all built from this repository.
 ## Components
 
 - `WorkshopCatalog.swift` queries and parses Steam's public Workshop catalog.
+  It publishes HTML card results first, then enriches the immutable card IDs
+  with API tags in the background. Generation tokens prevent an older search
+  or sort request from replacing a newer result set.
   `WorkshopCatalogFilters.swift` maps typed UI filters to deterministic,
   repeated `requiredtags[]` query parameters; the visible 18+ option uses
   Steam's canonical `Mature` tag.
 - `WorkshopViewModel.swift` launches SteamRE DepotDownloader for authenticated
   downloads and redacts the local Steam account name from displayed logs.
 - `WorkshopLibrary.swift` indexes downloaded projects without copying their
-  content into the application repository.
+  content into the application repository. Its local scan is published before
+  optional network tag enrichment.
+- `WorkshopImageRepository.swift` is the shared preview-image boundary. It
+  coalesces identical requests, caps combined network/decode work at six jobs,
+  downsamples with ImageIO away from the main actor, and maintains a bounded
+  memory cache.
 - `WallpaperPlayer.swift` resolves supported Wallpaper Engine project files
   and renders them in desktop-level AppKit windows using AVFoundation, WebKit,
   and native image views. Static images and extracted scene frames use centered
@@ -27,8 +35,11 @@ wallpaper runtime are all built from this repository.
 - `we-scene-inspect` exposes package diagnostics and static-frame extraction
   without starting the desktop player.
 - `ContentView.swift` provides the SwiftUI storefront, library, and controls.
-  Its macOS 14 visual system uses native SwiftUI materials, system typography,
-  and a separate filter popover without depending on newer glass-only APIs.
+  Its macOS 14 visual system uses native materials and system typography in a
+  transparent terminal-style window. Selecting a card inserts a fixed-width
+  trailing inspector into the layout, causing the adaptive gallery to reflow
+  instead of covering it. Space opens a transient larger Quick Look; downloaded
+  video, image, web, and compatible static scene previews resolve locally.
 
 ## External boundaries
 
