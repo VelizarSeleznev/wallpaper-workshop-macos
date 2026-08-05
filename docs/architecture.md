@@ -7,6 +7,9 @@ wallpaper runtime are all built from this repository.
 ## Components
 
 - `WorkshopCatalog.swift` queries and parses Steam's public Workshop catalog.
+  `WorkshopCatalogFilters.swift` maps typed UI filters to deterministic,
+  repeated `requiredtags[]` query parameters; the visible 18+ option uses
+  Steam's canonical `Mature` tag.
 - `WorkshopViewModel.swift` launches SteamRE DepotDownloader for authenticated
   downloads and redacts the local Steam account name from displayed logs.
 - `WorkshopLibrary.swift` indexes downloaded projects without copying their
@@ -24,6 +27,8 @@ wallpaper runtime are all built from this repository.
 - `we-scene-inspect` exposes package diagnostics and static-frame extraction
   without starting the desktop player.
 - `ContentView.swift` provides the SwiftUI storefront, library, and controls.
+  Its macOS 14 visual system uses native SwiftUI materials, system typography,
+  and a separate filter popover without depending on newer glass-only APIs.
 
 ## External boundaries
 

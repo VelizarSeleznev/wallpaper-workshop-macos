@@ -120,7 +120,7 @@ enum WorkshopCatalogRequest {
     static func url(
         page: Int,
         search: String,
-        tag: String?,
+        tags: [String],
         sort: WorkshopCatalogSort
     ) -> URL? {
         var components = URLComponents(
@@ -130,7 +130,6 @@ enum WorkshopCatalogRequest {
         let trimmedSearch = search.trimmingCharacters(
             in: .whitespacesAndNewlines
         )
-        let trimmedTag = tag?.trimmingCharacters(in: .whitespacesAndNewlines)
         let steamSort = trimmedSearch.isEmpty ? sort.steamValue : "textsearch"
 
         components.queryItems = [
@@ -148,7 +147,15 @@ enum WorkshopCatalogRequest {
                 URLQueryItem(name: "searchtext", value: trimmedSearch)
             )
         }
-        if let trimmedTag, !trimmedTag.isEmpty {
+        var seenTags = Set<String>()
+        for tag in tags {
+            let trimmedTag = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard
+                !trimmedTag.isEmpty,
+                seenTags.insert(trimmedTag.localizedLowercase).inserted
+            else {
+                continue
+            }
             components.queryItems?.append(
                 URLQueryItem(name: "requiredtags[]", value: trimmedTag)
             )
@@ -258,13 +265,13 @@ struct WorkshopCatalogService: Sendable {
     func fetch(
         page: Int,
         search: String,
-        tag: String?,
+        tags: [String],
         sort: WorkshopCatalogSort
     ) async throws -> [WorkshopCatalogItem] {
         guard let url = WorkshopCatalogRequest.url(
             page: page,
             search: search,
-            tag: tag,
+            tags: tags,
             sort: sort
         ) else {
             throw URLError(.badURL)
@@ -308,7 +315,7 @@ final class WorkshopCatalogViewModel: ObservableObject {
     @Published var selectedItem: WorkshopCatalogItem?
     @Published var searchText = ""
     @Published var selectedSort: WorkshopCatalogSort = .trending
-    @Published private(set) var selectedTag: String?
+    @Published private(set) var filters = WorkshopCatalogFilters()
     @Published private(set) var isLoading = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var page = 1
@@ -317,7 +324,7 @@ final class WorkshopCatalogViewModel: ObservableObject {
     private let service = WorkshopCatalogService()
     private var loadTask: Task<Void, Never>?
     private var committedSearch = ""
-    private var committedTag: String?
+    private var committedFilters = WorkshopCatalogFilters()
 
     func load(reset: Bool = true) {
         loadTask?.cancel()
@@ -327,13 +334,13 @@ final class WorkshopCatalogViewModel: ObservableObject {
             items = []
             selectedItem = nil
             committedSearch = searchText
-            committedTag = selectedTag
+            committedFilters = filters
             hasMorePages = true
         }
 
         let requestedPage = page
         let requestedSearch = committedSearch
-        let requestedTag = committedTag
+        let requestedFilters = committedFilters
         let requestedSort = selectedSort
 
         isLoading = true
@@ -345,7 +352,7 @@ final class WorkshopCatalogViewModel: ObservableObject {
                 let fetched = try await service.fetch(
                     page: requestedPage,
                     search: requestedSearch,
-                    tag: requestedTag,
+                    tags: requestedFilters.requiredTags,
                     sort: requestedSort
                 )
                 guard !Task.isCancelled else { return }
@@ -393,12 +400,24 @@ final class WorkshopCatalogViewModel: ObservableObject {
     }
 
     func selectTag(_ tag: String) {
-        selectedTag = tag
+        filters.selectItemTag(tag)
         load()
     }
 
-    func clearTag() {
-        selectedTag = nil
+    func applyFilters(_ filters: WorkshopCatalogFilters) {
+        guard self.filters != filters else { return }
+        self.filters = filters
+        load()
+    }
+
+    func removeFilter(tag: String) {
+        filters.removeTag(tag)
+        load()
+    }
+
+    func clearFilters() {
+        guard filters.activeCount > 0 else { return }
+        filters.reset()
         load()
     }
 

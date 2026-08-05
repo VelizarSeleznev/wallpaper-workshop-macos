@@ -17,7 +17,8 @@ runtime live in this repository; there is no separate private wallpaper engine.
 ## Features
 
 - Live Steam Workshop catalog with trending, top-rated, newest, search, and
-  tag filters
+  composable type, genre, feature, and age filters (including Wallpaper
+  Engine's `Mature` / 18+ rating)
 - Invisible infinite-scroll loading with unique-item deduplication
 - Steam Mobile QR authentication through DepotDownloader
 - Searchable local download library with previews, metadata, Finder reveal,
