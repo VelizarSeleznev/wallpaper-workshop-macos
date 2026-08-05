@@ -12,14 +12,32 @@ let package = Package(
             name: "WallpaperWorkshopDownloader",
             targets: ["WallpaperWorkshopDownloader"]
         ),
+        .executable(
+            name: "we-scene-inspect",
+            targets: ["WESceneInspectorCLI"]
+        ),
     ],
     targets: [
         .executableTarget(
-            name: "WallpaperWorkshopDownloader"
+            name: "WallpaperWorkshopDownloader",
+            dependencies: ["WESceneKit"]
+        ),
+        .target(
+            name: "WESceneRuntime",
+            publicHeadersPath: "include"
+        ),
+        .target(
+            name: "WESceneKit",
+            dependencies: ["WESceneRuntime"]
+        ),
+        .executableTarget(
+            name: "WESceneInspectorCLI",
+            dependencies: ["WESceneKit"]
         ),
         .testTarget(
             name: "WallpaperWorkshopDownloaderTests",
-            dependencies: ["WallpaperWorkshopDownloader"]
+            dependencies: ["WallpaperWorkshopDownloader", "WESceneKit"]
         ),
-    ]
+    ],
+    cxxLanguageStandard: .cxx20
 )

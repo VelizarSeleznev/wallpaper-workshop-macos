@@ -1002,7 +1002,8 @@ struct ContentView: View {
             }
 
             Label(
-                "Видео, GIF и web работают. scene.pkg останется файлами.",
+                "scene.pkg: первый статический image-layer уже работает; "
+                    + "эффекты, частицы и SceneScript — следующий этап.",
                 systemImage: "play.rectangle.on.rectangle"
             )
             .font(.system(size: 11, weight: .medium))

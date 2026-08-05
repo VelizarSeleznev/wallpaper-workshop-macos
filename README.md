@@ -23,6 +23,8 @@ runtime live in this repository; there is no separate private wallpaper engine.
 - Searchable local download library with previews, metadata, Finder reveal,
   and recoverable move-to-Trash
 - Native multi-display playback for video, GIF, images, and local web projects
+- Read-only `scene.pkg` VFS, capability inspection, and first static image-layer
+  playback for compatible scene projects
 - Optional FFmpeg conversion for WebM, MKV, and other unsupported containers
 - Pause, resume, stop, persistent playback, and `⌘N` storefront reopening
 
@@ -35,7 +37,7 @@ The UI is currently Russian; localization contributions are welcome.
 | Video | Plays natively |
 | GIF / image | Plays natively |
 | Local web | Plays through WebKit |
-| `scene.pkg` scene | Download-only in this build; runtime is feasible but not yet bundled |
+| `scene.pkg` scene | First compatible static image-layer; effects, particles, text composition, audio response, and SceneScript are not rendered yet |
 | Windows application | Download-only; cannot run natively |
 
 ## Requirements
@@ -63,6 +65,16 @@ swift test
 ./Scripts/package-app.sh
 ```
 
+Inspect a locally owned package or extract the first compatible static layer:
+
+```sh
+swift run we-scene-inspect /path/to/scene.pkg
+swift run we-scene-inspect --static-frame /path/to/scene.pkg /tmp/frame.png
+```
+
+The inspector reads entries through the package VFS; it does not unpack the
+Workshop project into the repository.
+
 The packaged app is written to `dist/Wallpaper Workshop.app`. The packaging
 script uses the first available Apple code-signing identity, or ad-hoc signing
 when no identity is installed. Override either value when needed:
@@ -89,5 +101,8 @@ decision, and proposed macOS port are in
 Wallpaper Workshop is licensed under the GNU General Public License v3.0.
 The desktop-window and looping-playback architecture in
 `WallpaperPlayer.swift` is adapted from
-[Luviosa](https://github.com/ibuhs/Luviosa), also GPL-3.0. See
+[Luviosa](https://github.com/ibuhs/Luviosa), also GPL-3.0. The package parser
+is adapted from
+[linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine/tree/b016d7d1fdcf4e5fd2f9c9fa420a8aaa07fee02d),
+also GPL-3.0. See
 [`ThirdPartyNotices.md`](Resources/ThirdPartyNotices.md) and [`LICENSE`](LICENSE).

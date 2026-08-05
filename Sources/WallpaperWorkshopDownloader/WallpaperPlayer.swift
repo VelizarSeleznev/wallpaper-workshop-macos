@@ -5,6 +5,7 @@ import Darwin
 import Foundation
 import QuartzCore
 import WebKit
+import WESceneKit
 
 // Desktop-level window and looping playback architecture adapted from Luviosa
 // by Shubi (ibuhs/Luviosa), GPL-3.0. This local integration was substantially
@@ -16,6 +17,7 @@ enum WallpaperPlaybackKind: String, Codable, Sendable {
     case gif
     case image
     case web
+    case scene
 }
 
 struct ResolvedWallpaperProject: Codable, Equatable, Sendable {
@@ -24,14 +26,39 @@ struct ResolvedWallpaperProject: Codable, Equatable, Sendable {
     let kind: WallpaperPlaybackKind
     let mediaURL: URL
     let readAccessURL: URL
+    let scenePackageURL: URL?
+}
+
+extension ResolvedWallpaperProject {
+    private enum CodingKeys: String, CodingKey {
+        case itemID
+        case title
+        case kind
+        case mediaURL
+        case readAccessURL
+        case scenePackageURL
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        itemID = try container.decode(String.self, forKey: .itemID)
+        title = try container.decode(String.self, forKey: .title)
+        kind = try container.decode(WallpaperPlaybackKind.self, forKey: .kind)
+        mediaURL = try container.decode(URL.self, forKey: .mediaURL)
+        readAccessURL = try container.decode(URL.self, forKey: .readAccessURL)
+        scenePackageURL = try container.decodeIfPresent(
+            URL.self,
+            forKey: .scenePackageURL
+        )
+    }
 }
 
 enum WallpaperProjectError: LocalizedError, Equatable {
     case noDownloadedFiles
     case missingMedia(String)
-    case unsupportedScene
     case unsupportedApplication
     case unsupportedFormat(String)
+    case unsafeProjectPath(String)
     case conversionUnavailable
     case conversionFailed(String)
 
@@ -41,13 +68,12 @@ enum WallpaperProjectError: LocalizedError, Equatable {
             "В папке нет проекта Wallpaper Engine."
         case let .missingMedia(name):
             "В проекте указан файл \(name), но его нет в загрузке."
-        case .unsupportedScene:
-            "Это сцена Wallpaper Engine (scene.pkg). "
-                + "Этот билд пока не содержит совместимый scene runtime."
         case .unsupportedApplication:
             "Этот проект запускает Windows-приложение и не работает на macOS."
         case let .unsupportedFormat(extensionName):
             "Формат .\(extensionName) пока не поддерживается плеером."
+        case let .unsafeProjectPath(path):
+            "Проект содержит небезопасный путь к файлу: \(path)."
         case .conversionUnavailable:
             "Для этого видео нужен FFmpeg, но он не найден."
         case let .conversionFailed(details):
@@ -93,15 +119,34 @@ enum WallpaperProjectResolver {
 
             switch projectType {
             case "scene":
-                throw WallpaperProjectError.unsupportedScene
+                guard let fileName, !fileName.isEmpty else {
+                    throw WallpaperProjectError.missingMedia("scene.pkg")
+                }
+                let packageURL = try projectFileURL(
+                    named: fileName,
+                    relativeTo: projectJSON.deletingLastPathComponent()
+                )
+                guard fileManager.fileExists(atPath: packageURL.path) else {
+                    throw WallpaperProjectError.missingMedia(fileName)
+                }
+                return ResolvedWallpaperProject(
+                    itemID: itemID,
+                    title: title,
+                    kind: .scene,
+                    mediaURL: packageURL,
+                    readAccessURL: projectJSON.deletingLastPathComponent(),
+                    scenePackageURL: packageURL
+                )
             case "application":
                 throw WallpaperProjectError.unsupportedApplication
             case "video", "web":
                 guard let fileName, !fileName.isEmpty else {
                     throw WallpaperProjectError.missingMedia("<не указан>")
                 }
-                let mediaURL = projectJSON.deletingLastPathComponent()
-                    .appendingPathComponent(fileName)
+                let mediaURL = try projectFileURL(
+                    named: fileName,
+                    relativeTo: projectJSON.deletingLastPathComponent()
+                )
                 guard fileManager.fileExists(atPath: mediaURL.path) else {
                     throw WallpaperProjectError.missingMedia(fileName)
                 }
@@ -175,7 +220,8 @@ enum WallpaperProjectResolver {
             title: title,
             kind: kind,
             mediaURL: mediaURL,
-            readAccessURL: readAccessURL
+            readAccessURL: readAccessURL,
+            scenePackageURL: nil
         )
     }
 
@@ -183,6 +229,33 @@ enum WallpaperProjectResolver {
         allFiles(inside: directory).first {
             $0.lastPathComponent.caseInsensitiveCompare(name) == .orderedSame
         }
+    }
+
+    private static func projectFileURL(
+        named name: String,
+        relativeTo directory: URL
+    ) throws -> URL {
+        let components = name.split(
+            separator: "/",
+            omittingEmptySubsequences: false
+        )
+        guard
+            !name.isEmpty,
+            !name.hasPrefix("/"),
+            !name.contains("\\"),
+            !components.contains(where: { $0 == ".." || $0.isEmpty })
+        else {
+            throw WallpaperProjectError.unsafeProjectPath(name)
+        }
+        let resolvedDirectory = directory.resolvingSymlinksInPath()
+            .standardizedFileURL
+        let candidate = directory.appendingPathComponent(name)
+        let resolvedCandidate = candidate.resolvingSymlinksInPath()
+            .standardizedFileURL
+        guard resolvedCandidate.path.hasPrefix(resolvedDirectory.path + "/") else {
+            throw WallpaperProjectError.unsafeProjectPath(name)
+        }
+        return candidate
     }
 
     private static func allFiles(inside directory: URL) -> [URL] {
@@ -238,6 +311,7 @@ final class WallpaperPlayerController: ObservableObject {
     @Published private(set) var activeKind: WallpaperPlaybackKind?
     @Published private(set) var lastRequestedItemID: String?
     @Published private(set) var downloadedItemIDs: Set<String> = []
+    @Published private(set) var sceneCapabilitySummary: String?
 
     var displayedItemID: String? {
         switch state {
@@ -292,6 +366,15 @@ final class WallpaperPlayerController: ObservableObject {
                 project = try await prepareVideo(project)
             }
 
+            if project.kind == .scene {
+                statusMessage = "Анализирую scene.pkg и готовлю статический слой…"
+                let prepared = try await prepareScene(project)
+                project = prepared.project
+                sceneCapabilitySummary = prepared.report.statusDescription
+            } else {
+                sceneCapabilitySummary = nil
+            }
+
             downloadedItemIDs.insert(itemID)
             apply(project)
             persist(project)
@@ -325,6 +408,7 @@ final class WallpaperPlayerController: ObservableObject {
         activeItemID = nil
         activeTitle = nil
         activeKind = nil
+        sceneCapabilitySummary = nil
         lastRequestedItemID = nil
         state = .idle
         statusMessage = "Живые обои выключены."
@@ -408,6 +492,13 @@ final class WallpaperPlayerController: ObservableObject {
         case .gif: "GIF играет на рабочем столе."
         case .image: "Изображение установлено на рабочий стол."
         case .web: "Web-обои работают на рабочем столе."
+        case .scene:
+            if let sceneCapabilitySummary {
+                "\(sceneCapabilitySummary) Работает первый статический image-layer; "
+                    + "эффекты, частицы и SceneScript ещё не исполняются."
+            } else {
+                "Первый статический image-layer scene.pkg работает на рабочем столе."
+            }
         }
         return kind
     }
@@ -424,7 +515,8 @@ final class WallpaperPlayerController: ObservableObject {
                 title: project.title,
                 kind: .video,
                 mediaURL: outputURL,
-                readAccessURL: outputURL.deletingLastPathComponent()
+                readAccessURL: outputURL.deletingLastPathComponent(),
+                scenePackageURL: nil
             )
         }
 
@@ -437,7 +529,48 @@ final class WallpaperPlayerController: ObservableObject {
             title: project.title,
             kind: .video,
             mediaURL: preparedURL,
-            readAccessURL: preparedURL.deletingLastPathComponent()
+            readAccessURL: preparedURL.deletingLastPathComponent(),
+            scenePackageURL: nil
+        )
+    }
+
+    private func prepareScene(
+        _ project: ResolvedWallpaperProject
+    ) async throws -> (
+        project: ResolvedWallpaperProject,
+        report: ScenePackageCapabilityReport
+    ) {
+        let packageURL = project.scenePackageURL ?? project.mediaURL
+        let frame = try await Task.detached(priority: .userInitiated) {
+            try SceneStaticFrameResolver.resolve(packageURL: packageURL)
+        }.value
+
+        let attributes = try FileManager.default.attributesOfItem(
+            atPath: packageURL.path
+        )
+        let fileSize = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
+        let modified = (attributes[.modificationDate] as? Date)?
+            .timeIntervalSince1970 ?? 0
+        let cacheKey = "\(project.itemID)-\(fileSize)-\(Int64(modified))"
+        let outputURL = playerCacheDirectory()
+            .appendingPathComponent("SceneFrames", isDirectory: true)
+            .appendingPathComponent("\(cacheKey).\(frame.filenameExtension)")
+        try FileManager.default.createDirectory(
+            at: outputURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try frame.imageData.write(to: outputURL, options: .atomic)
+
+        return (
+            ResolvedWallpaperProject(
+                itemID: project.itemID,
+                title: project.title,
+                kind: .scene,
+                mediaURL: outputURL,
+                readAccessURL: project.readAccessURL,
+                scenePackageURL: packageURL
+            ),
+            frame.report
         )
     }
 
@@ -595,7 +728,7 @@ private final class IntegratedWallpaperPlayback {
         switch project.kind {
         case .video:
             installVideo(in: contentView, screen: screen)
-        case .gif, .image:
+        case .gif, .image, .scene:
             installImage(in: contentView)
         case .web:
             installWeb(in: contentView)

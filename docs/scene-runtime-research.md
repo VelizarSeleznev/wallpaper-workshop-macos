@@ -1,6 +1,26 @@
 # Wallpaper Engine scene.pkg runtime research
 
-Status: feasibility confirmed; runtime not yet implemented.
+Status: first implementation slice complete; full scene rendering remains a
+roadmap item.
+
+## Implemented macOS slice
+
+The repository now contains a directly linked, GPL-3.0-compatible runtime
+slice rather than a separate private engine:
+
+- a hardened read-only `PKGV` package VFS behind a narrow C ABI;
+- bounded Swift entry reads and a JSON capability report;
+- `TEXV0005` / `TEXI0001` parsing for `TEXB0001` through `TEXB0004`;
+- embedded PNG/JPEG/GIF payloads, including raw-LZ4 decompression;
+- resolution of the first visible image object through its model, material,
+  and texture reference;
+- a standalone `we-scene-inspect` diagnostic CLI and synthetic test fixtures;
+- application integration that caches and displays the resolved static frame.
+
+The implementation does not yet composite multiple layers or render raw DXT
+textures, effects, shaders, text, particles, audio response, SceneScript, or
+missing user-owned base assets. A static-layer success must therefore not be
+reported as visually equivalent scene playback.
 
 ## Evidence from a local package
 
@@ -44,9 +64,9 @@ tightly coupled to OpenGL, PulseAudio, X11/Wayland, and DBus.
 
 1. Keep the current SwiftUI/AppKit application as the catalog, downloader,
    library, controls, and desktop-window host.
-2. Add an in-repository GPL-3.0 C++ target, `WESceneRuntime`, based on an
-   isolated and attributed scene core from `linux-wallpaperengine`.
-3. Expose a narrow C or Objective-C++ ABI to Swift.
+2. Extend the in-repository GPL-3.0 C++ target, `WESceneRuntime`, from its
+   current isolated and attributed package core.
+3. Preserve the narrow C ABI exposed to Swift as the native core grows.
 4. Replace Linux platform services with AVFoundation, Accelerate/vDSP,
    CoreText, and AppKit adapters.
 5. Read packages through a read-only VFS. Add a separate layered VFS for base

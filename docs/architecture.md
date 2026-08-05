@@ -14,6 +14,13 @@ wallpaper runtime are all built from this repository.
 - `WallpaperPlayer.swift` resolves supported Wallpaper Engine project files
   and renders them in desktop-level AppKit windows using AVFoundation, WebKit,
   and native image views.
+- `WESceneRuntime` is a narrow C++/C-ABI, read-only package VFS adapted from
+  `linux-wallpaperengine` at the pinned revision recorded in the third-party
+  notices. It validates the package directory and serves bounded entry reads.
+- `WESceneKit` inspects scene capabilities and resolves the first compatible
+  static image object through scene, model, material, and texture metadata.
+- `we-scene-inspect` exposes package diagnostics and static-frame extraction
+  without starting the desktop player.
 - `ContentView.swift` provides the SwiftUI storefront, library, and controls.
 
 ## External boundaries
@@ -26,15 +33,18 @@ are never part of this source repository or its releases.
 ## Supported projects
 
 The integrated runtime plays video, GIF, static-image, and local web projects.
-Wallpaper Engine `scene.pkg` projects and Windows application projects are
-currently download-only. Scene playback is technically feasible but requires a
-substantial compatible runtime; see `scene-runtime-research.md`. Any future
-implementation must be independently reviewed for content rights, security,
-and GPL compatibility before it is merged.
+For a compatible Wallpaper Engine `scene.pkg`, it can display the first static
+image layer. This is an intentionally bounded MVP, not full scene playback:
+layer composition, DXT texture decoding, effects/shaders, text composition,
+particles, audio response, base-asset resolution, and SceneScript are not yet
+executed. Windows application projects remain download-only. See
+`scene-runtime-research.md` for the compatibility roadmap and security model.
 
 ## License provenance
 
 The desktop-window and looping-playback architecture in
 `WallpaperPlayer.swift` was adapted from Luviosa. Luviosa is GPL-3.0, so this
 repository is distributed as a GPL-3.0 work. See `ThirdPartyNotices.md` and the
-root `LICENSE` file.
+root `LICENSE` file. The package directory parser is adapted from the GPL-3.0
+`linux-wallpaperengine` project at a pinned upstream revision; the precise
+provenance and local modifications are recorded in `ThirdPartyNotices.md`.

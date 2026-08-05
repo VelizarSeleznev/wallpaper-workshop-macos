@@ -13,3 +13,20 @@ The desktop-level window and looping playback architecture in
   Wallpaper Workshop storefront integration.
 
 The full GPL-3.0 license is included as `LICENSE`.
+
+## linux-wallpaperengine package runtime
+
+The `PKGV` package directory layout and parser logic in `WESceneRuntime` are
+adapted from Almamu/linux-wallpaperengine:
+
+- Source: https://github.com/Almamu/linux-wallpaperengine
+- Upstream revision used: `b016d7d1fdcf4e5fd2f9c9fa420a8aaa07fee02d`
+- License: GNU General Public License version 3
+- Upstream files studied: `PackageParser.*`, `Package.*`, `TextureParser.cpp`,
+  and `Texture.h`
+- Local modifications: narrow C ABI, macOS/Swift Package integration,
+  directory and range validation, bounded read-only VFS access, Swift
+  capability inspection, Apple Compression LZ4 decoding, and static image
+  layer resolution.
+
+No Workshop item or official Wallpaper Engine asset is redistributed.
