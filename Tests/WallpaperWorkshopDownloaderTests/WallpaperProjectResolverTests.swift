@@ -27,14 +27,14 @@ struct WallpaperProjectResolverTests {
     }
 
     @Test
-    func resolvesScenePackageForNativeRuntime() throws {
+    func resolvesSiblingPackageWhenProjectNamesInternalSceneJSON() throws {
         let directory = temporaryDirectory()
         let projectURL = directory.appendingPathComponent("project.json")
         let packageURL = directory.appendingPathComponent("scene.pkg")
         try Data().write(to: packageURL)
         try Data(
             """
-            {"type":"scene","file":"scene.pkg"}
+            {"type":"scene","file":"scene.json"}
             """.utf8
         ).write(to: projectURL)
 
@@ -50,17 +50,17 @@ struct WallpaperProjectResolverTests {
     }
 
     @Test
-    func rejectsScenePackageOutsideProjectDirectory() throws {
+    func rejectsMediaOutsideProjectDirectory() throws {
         let directory = temporaryDirectory()
         let projectURL = directory.appendingPathComponent("project.json")
         try Data(
-            #"{"type":"scene","file":"../scene.pkg"}"#.utf8
+            #"{"type":"video","file":"../loop.mp4"}"#.utf8
         ).write(to: projectURL)
 
         #expect(throws: WallpaperProjectError.self) {
             try WallpaperProjectResolver.resolve(
                 itemID: "44",
-                title: "Unsafe scene",
+                title: "Unsafe video",
                 in: directory
             )
         }
